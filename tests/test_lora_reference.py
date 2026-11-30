@@ -68,5 +68,26 @@ class LoraReferenceTest(unittest.TestCase):
                         merge(str(base), str(lora), 0.75)
 
 
+    def test_text_encoder_only_adapter_leaves_unet_unchanged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory) / "base.safetensors"
+            lora = Path(directory) / "lora.safetensors"
+            weights = {key: np.array([[1, 2], [3, 4]], dtype=np.float16) for key in KEYS}
+            save_file(weights, str(base))
+            module = "lora_te_text_model_encoder_layers_0_mlp_fc1"
+            save_tensors(lora, {module + ".lora_down.weight": ([1, 1], [1]),
+                                module + ".lora_up.weight": ([1, 1], [1])})
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                result = merge(str(base), str(lora), 0.75)
+            self.assertIn("text-encoder only; UNet unchanged", output.getvalue())
+            for key, weight in result.items():
+                np.testing.assert_array_equal(weight, weights[key])
+            save_tensors(lora, {module + ".lora_down.weight": ([1, 1], [1]),
+                                "lora_unet_unknown.lora_down.weight": ([1, 1], [1])})
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, "matched no UNet"):
+                merge(str(base), str(lora), 0.75)
+
+
 if __name__ == "__main__":
     unittest.main()

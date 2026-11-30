@@ -29,7 +29,7 @@
     <string name="name_dot">不能以点号 (.) 开头。</string>
     <string name="name_space">首尾不能包含空格。</string>
     <string name="remove">移除</string>
-    <string name="lora_note">LoRA 在转换时合并到 UNet 中，每种组合都需要单独转换。文本编码器的 LoRA 权重不会合并。</string>
+    <string name="lora_note">LoRA 在转换时合并到 UNet 和文本编码器中，每种组合都需要单独转换。</string>
     <string name="stage_weights">正在准备模型权重…</string>
     <string name="stage_compile">正在为手机 NPU 编译模型…</string>
     <string name="stage_assemble">正在保存转换后的模型…</string>
@@ -67,7 +67,7 @@
     <string name="info_spec_sd15">SD1.5：512 × 512 — 骁龙 8 Gen 1 及更高版本</string>
     <string name="info_spec_sdxl">SDXL：1024 × 1024 — 骁龙 8 Gen 3 及更高版本</string>
     <string name="info_spec_weights">检查点：支持 F16、F32 和 BF16 权重</string>
-    <string name="info_spec_loras">LoRA：请在转换前添加 UNet LoRA；其强度会固化到导出的模型中（文本编码器的 LoRA 权重不会合并）</string>
+    <string name="info_spec_loras">LoRA：请在转换前添加 LoRA；其 UNet 和文本编码器权重都会合并，强度会固化到导出的模型中</string>
     <string name="info_help_title">转换失败？</string>
     <string name="info_help_body">在“转换”页点击“保存完整排错日志”。报告问题时，请附上日志、手机型号和检查点名称。</string>
     <string name="vae_download_dialog_title">下载 SDXL VAE</string>

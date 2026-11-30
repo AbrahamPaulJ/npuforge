@@ -20,8 +20,9 @@ by reversing it. kohya forms its names by replacing "." with "_" in the LDM path
 and that is not reversible -- `transformer_blocks`, `to_q`, `skip_connection` and
 `emb_layers` all contain legitimate underscores. Going forwards is exact.
 
-⚠ The text-encoder half of the LoRA (`lora_te_*`) is DROPPED: this merger covers
-the UNet only. For a style LoRA that loses part of the effect. It is reported, not silently ignored.
+The text-encoder half of the LoRA (`lora_te_*`, `lora_te1_*`, `lora_te2_*`) is not
+merged here: `te_lora_merge.py` is its reference, as `componentconv` merges it into the
+CLIP. An adapter with only text-encoder tensors leaves the UNet unchanged.
 """
 import re
 import sys
@@ -124,12 +125,14 @@ def merge(base_path, lora_path, strength, out_path=None):
             used.update(module + suffix for suffix in (SUF, ".lora_up.weight", ".alpha")
                         if module + suffix in lora)
     unmatched = sorted(set(lora) - used)
-    print(f"LoRA modules: {len(modules)} unet, {te} text-encoder (DROPPED -- text-encoder LoRA merging unsupported)")
+    print(f"LoRA modules: {len(modules)} unet, {te} text-encoder (left to te_lora_merge.py)")
     if unmatched:
         print(f"warning: ignoring {len(unmatched)} unsupported or unmatched adapter tensors "
               f"(first: '{unmatched[0]}'); merging the matched UNet layers")
     if not any(m in kohya_of and m + ".lora_up.weight" in lora for m in modules):
-        raise SystemExit("LoRA matched no UNet tensors")
+        if not (te and not unmatched):
+            raise SystemExit("LoRA matched no UNet tensors")
+        print("text-encoder only; UNet unchanged")
 
     merged = dict(base)
     applied = skipped = 0

@@ -31,7 +31,7 @@
     <string name="name_dot">Cannot start with a dot.</string>
     <string name="name_space">No leading or trailing spaces.</string>
     <string name="remove">Remove</string>
-    <string name="lora_note">LoRAs are merged into the UNet during conversion. Each combination needs its own conversion. Text-encoder LoRA weights are not merged.</string>
+    <string name="lora_note">LoRAs are merged into the UNet and the text encoders during conversion. Each combination needs its own conversion.</string>
     <string name="stage_weights">Preparing model weights…</string>
     <string name="stage_compile">Building the model for your phone…</string>
     <string name="stage_assemble">Saving the converted model…</string>
@@ -86,7 +86,7 @@ If the download keeps stopping, download sd15inp_diff_f16.safetensors from huggi
     <string name="stage_inpaint_diff_download">Downloading inpainting difference…</string>
     <string name="inpaint_note">Inpainting checkpoint: exports a 9-channel inpainting model. Use it in an app with SD1.5 inpaint support; it cannot be used for plain text-to-image.</string>
     <string name="info_spec_weights">Checkpoints: Supports F16, F32, and BF16 weights</string>
-    <string name="info_spec_loras">LoRA: Add UNet LoRAs before converting; strengths are baked into the exported model (text-encoder LoRAs are not merged)</string>
+    <string name="info_spec_loras">LoRA: Add LoRAs before converting; their UNet and text-encoder weights are merged and strengths are baked into the exported model</string>
     <string name="info_help_title">Conversion failed?</string>
     <string name="info_help_body">Use “Save full troubleshooting log” on the Convert tab. Include the log, phone model and checkpoint name when reporting the problem.</string>
     <string name="vae_download_dialog_title">Download SDXL VAE</string>

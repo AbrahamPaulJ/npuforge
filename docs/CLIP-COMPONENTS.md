@@ -9,7 +9,8 @@ complete app pipeline and current limitations.
 ## Runtime contract
 
 ```text
-libcomponentconv.so <components-directory> <checkpoint.safetensors> <output-directory>
+libcomponentconv.so <components-directory> <checkpoint.safetensors> <output-directory> \
+    [--lora <adapter.safetensors>[:<strength>]] ...
 ```
 
 The component directory contains `clip_recipe.bin`. Android preflight also uses
@@ -267,5 +268,17 @@ Matrix rules match MNN's normalization of F32 denormals and signed zero to zero;
 biases, layer norms and embedding rules preserve their original finite values.
 
 The current recipe fixes architecture and numerical formats. It does not
-support arbitrary CLIP architectures, tokenizer changes, text-encoder LoRA
-merging, or conversion of incomplete checkpoints through donor substitution.
+support arbitrary CLIP architectures, tokenizer changes, or conversion of
+incomplete checkpoints through donor substitution.
+
+## Text-encoder LoRA
+
+Each `--lora` adapter's kohya text-encoder modules are merged into the
+checkpoint tensors that the recipe's rules read, in float32 and in checkpoint
+space, before any rule slices, transposes or encodes them; each merged tensor is
+rounded back to its checkpoint dtype. The fused CLIP-G q/k/v slicing and the INT8
+and FP16 encodings above therefore apply to merged weights exactly as to base
+weights. `tools/te_lora_merge.py` is the byte-for-byte reference and
+`tests/test_te_lora.py` the regression. The key map, arithmetic, failure rules
+and Swap behavior are in [LIMITS.md](LIMITS.md) §Text-encoder LoRA. Host-tested
+only; not yet measured on a phone.

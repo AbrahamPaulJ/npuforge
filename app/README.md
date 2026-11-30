@@ -28,10 +28,10 @@ text encoders; SD1.5 has one. The tokenizer and graph templates are packaged
 assets. Conversion does not download shared model weights. `Donor.kt` remains
 only for legacy component archive backup/restore.
 
-LoRAs apply to supported UNet modules before quantization. Unmatched adapter
-tensors produce warnings while matched layers continue to merge; an adapter
-with no effective layers cannot be applied. Text-encoder LoRA merging is not
-implemented. See [LoRA details](../docs/LIMITS.md#lora-behavior).
+LoRAs apply to supported UNet modules before quantization, and their kohya
+text-encoder modules to the checkpoint-owned CLIPs (host-tested only). Unmatched
+adapter tensors produce warnings while matched layers continue to merge; an
+adapter with no effective layers cannot be applied. See [LoRA details](../docs/LIMITS.md#lora-behavior).
 
 ## Process and storage ownership
 

@@ -159,6 +159,7 @@ into this repository.
 
 QAIRT is 2.50.0.260828. Phone compilation targets the phone's own HTP
 architecture, so exports are chip-specific. SDXL still uses the precompiled VAE
-contexts described in [docs/LIMITS.md](docs/LIMITS.md). Text-encoder LoRA remains
-unsupported, BF16 checkpoint data is read as FP32, and device-specific coverage
+contexts described in [docs/LIMITS.md](docs/LIMITS.md). Text-encoder LoRA is
+merged into the CLIPs but only host-tested so far (plan item 3a; no phone run
+yet), BF16 checkpoint data is read as FP32, and device-specific coverage
 is not universal. Keep new compatibility claims tied to measured phone results.

@@ -259,7 +259,8 @@ reusing graph definitions; it does not justify substituting a donor's weights.
 The app now uses reusable MNN encoder graphs and verified tensor maps to write
 checkpoint-owned embeddings, transformer weights, normalization parameters and
 CLIP-G projection on the phone. Native conversion preserves FP16 CLIP-L and the
-verified INT8 CLIP-G representation. Text-encoder LoRA merging remains unsupported.
+verified INT8 CLIP-G representation. Text-encoder LoRA merging was unsupported
+at the time; it has since been added, host-tested only ([LIMITS.md](LIMITS.md) §Text-encoder LoRA).
 
 The VAE has separate encoder/decoder recipes and QNN template libraries. All 248
 source parameters are mapped. Floating graph arithmetic on HTP remains FP16;

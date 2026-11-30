@@ -165,7 +165,7 @@ class LoraMergeTest(unittest.TestCase):
         self.assertIn("matched no tensors", result.stderr)
         self.assertEqual(result.stdout, "")
 
-    def test_both_sdxl_text_encoders_are_reported_as_dropped(self):
+    def test_both_sdxl_text_encoders_are_left_to_the_clip_stage(self):
         extra = {}
         for prefix in ("lora_te1_", "lora_te2_"):
             module = prefix + "text_model_encoder_layers_0_self_attn_q_proj"
@@ -173,7 +173,19 @@ class LoraMergeTest(unittest.TestCase):
             extra[module + ".lora_up.weight"] = ([1, 1], [1])
         result = self.run_probe(32, self.adapter(extra=extra))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("2 text-encoder modules DROPPED", result.stderr)
+        self.assertIn("2 text-encoder modules left to the CLIP stage", result.stderr)
+
+    def test_text_encoder_only_adapter_leaves_unet_unchanged(self):
+        path = self.work / "te_only.safetensors"
+        module = "lora_te_text_model_encoder_layers_0_mlp_fc1"
+        save_tensors(path, {module + ".lora_down.weight": ([1, 1], [1]),
+                            module + ".lora_up.weight": ([1, 1], [1]),
+                            module + ".alpha": ([], [1.0])})
+        result = self.run_probe(32, path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("text-encoder only; UNet unchanged", result.stderr)
+        for line in result.stdout.splitlines():
+            self.assertEqual(list(map(float, line.split()[3:])), [1, 2, 3, 4])
 
     def test_invalid_rank_is_rejected(self):
         result = self.run_probe(32, self.adapter(extra={

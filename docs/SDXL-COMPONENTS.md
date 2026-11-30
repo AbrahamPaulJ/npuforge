@@ -47,8 +47,13 @@ and standard deviation `[1,4,128,128]`. Decoder input is planar float32
   arbitrary VAEs requiring upcasting can still overflow during inference.
 - The existing fixed UNet activation ranges and QNN device target are unchanged.
   Using a checkpoint's components does not prove every SDXL derivative works.
-- Text-encoder LoRA merging remains unsupported; adapters are applied only to
-  supported UNet modules. Text-only adapters are rejected.
+- Kohya text-encoder LoRA is merged into both CLIPs before they are written:
+  `lora_te1_*` into CLIP-L, `lora_te2_*` into CLIP-G, whose q/k/v deltas go into
+  the matching row thirds of the fused OpenCLIP `in_proj_weight`. The merged
+  weights are then encoded as usual (FP16 CLIP-L, INT8 CLIP-G). Text-only
+  adapters are accepted. Host-tested only, not yet measured on a phone
+  ([LIMITS.md](LIMITS.md) §Text-encoder LoRA). SDXL Swap exports bake no LoRA,
+  including its text-encoder half.
 - Pruned checkpoints missing required CLIP/VAE weights are rejected. There is no
   automatic donor substitution.
 - Legacy SDXL shared-component backup/restore remains available but is not used

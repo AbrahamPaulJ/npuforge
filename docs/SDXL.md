@@ -225,8 +225,9 @@ Native/Python tests cover LoRA mapping and merge parity, including ResNet and
 sampling layers, mixed files with unmatched tensors, bounded-cache recomputation
 and F16/F32 weights. Extra unsupported tensors now warn while recognized UNet
 layers merge. Native readers also accept BF16 checkpoints and adapters by
-expanding their values to FP32; graph precision is unchanged. Text-encoder LoRA
-remains unsupported.
+expanding their values to FP32; graph precision is unchanged. Kohya text-encoder
+LoRA (`lora_te1_`, `lora_te2_`) is merged into CLIP-L and CLIP-G, host-tested only
+([LIMITS.md](LIMITS.md) §Text-encoder LoRA).
 
 Crash diagnostics include signal-time mapping counts, compact process status,
 available RAM/storage and native tombstone summaries when Android retains them.

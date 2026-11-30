@@ -331,7 +331,6 @@ object Converter {
         // Merged into the weights before quantizing, not applied at runtime:
         // UPDATEABLE_STATIC costs 2.8x inference on this hardware. The result is
         // an ordinary model. Several adapters stack in one pass.
-        val loraArgs = loras.flatMap { (f, s) -> listOf("--lora", "${f.absolutePath}:$s") }
         run(
             listOf(
                 exe.absolutePath,
@@ -339,7 +338,7 @@ object Converter {
                 File(tpl, "tpl_trim.pack").absolutePath,
                 ckpt.absolutePath,
                 pack.absolutePath,
-            ) + loraArgs + extraArgs,
+            ) + loraArgs(loras) + extraArgs,
             emptyMap(), work, report, onLine,
         )
         if (!pack.isFile || pack.length() == 0L) throw Failure("tplconv produced no pack")
@@ -485,7 +484,18 @@ object Converter {
         return output
     }
 
-    /** Reconstructs the model family's text encoder(s) with row-sized weight buffers. */
+    /**
+     * `--lora <path>:<strength>` per adapter, in order, for both `tplconv` (UNet modules) and
+     * `componentconv` (text-encoder modules). Each tool merges its own half of the same files.
+     */
+    internal fun loraArgs(loras: List<Pair<File, Float>>): List<String> =
+        loras.flatMap { (f, s) -> listOf("--lora", "${f.absolutePath}:$s") }
+
+    /**
+     * Reconstructs the model family's text encoder(s) with row-sized weight buffers. Kohya
+     * text-encoder LoRA modules (`lora_te_`, `lora_te1_`, `lora_te2_`) in [loras] are merged
+     * into the checkpoint's CLIP weights first, in checkpoint space (docs/LIMITS.md, LoRA behavior).
+     */
     suspend fun stageClip(
         context: Context,
         ckpt: File,
@@ -494,6 +504,7 @@ object Converter {
         model: CheckpointInfo.Model,
         report: ConversionReport,
         clipDirectory: String = model.componentDirectory,
+        loras: List<Pair<File, Float>> = emptyList(),
         onLine: (String) -> Unit,
     ) {
         val assets = File(work, "clip").apply { mkdirs() }
@@ -506,7 +517,7 @@ object Converter {
             listOf(
                 File(context.applicationInfo.nativeLibraryDir, "libcomponentconv.so").absolutePath,
                 assets.absolutePath, ckpt.absolutePath, output.absolutePath,
-            ),
+            ) + loraArgs(loras),
             emptyMap(), work, report, onLine,
         )
         context.assets.open("${model.componentDirectory}/tokenizer.json").use { input ->

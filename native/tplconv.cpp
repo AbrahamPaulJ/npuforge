@@ -596,8 +596,9 @@ struct LoraSet {
             }
             if (!used.count(name)) unmatched.push_back(name);
         }
+        // Text-encoder modules belong to componentconv, which merges them into the CLIP.
         fprintf(stderr, "lora %s strength %.3f: %d UNet modules matched; "
-                        "%d text-encoder modules DROPPED (text-encoder LoRA merging unsupported); %zu unmatched tensors\n",
+                        "%d text-encoder modules left to the CLIP stage; %zu unmatched tensors\n",
                 path.c_str(), strength, matched, text_modules, unmatched.size());
         if (!unmatched.empty()) {
             std::sort(unmatched.begin(), unmatched.end());
@@ -605,7 +606,11 @@ struct LoraSet {
                             "(first: '%s'); merging the matched UNet layers\n",
                     path.c_str(), unmatched.size(), unmatched.front().c_str());
         }
-        if (matched == 0) die("%s matched no tensors -- wrong LoRA format?", path.c_str());
+        // A text-encoder-only adapter (no other tensors at all) leaves the UNet unchanged;
+        // componentconv rejects it when it matches no CLIP tensor either.
+        if (matched == 0 && text_modules > 0 && unmatched.empty())
+            fprintf(stderr, "lora %s: text-encoder only; UNet unchanged\n", path.c_str());
+        else if (matched == 0) die("%s matched no tensors -- wrong LoRA format?", path.c_str());
         files.push_back(std::move(st));
     }
 

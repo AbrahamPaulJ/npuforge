@@ -35,7 +35,7 @@
     <string name="name_dot">Не может начинаться с точки.</string>
     <string name="name_space">Не допускаются пробелы в начале и конце.</string>
     <string name="remove">Удалить</string>
-    <string name="lora_note">LoRA объединяются с UNet при конвертации. Для каждой комбинации нужна отдельная конвертация. Веса текстовых энкодеров LoRA не объединяются.</string>
+    <string name="lora_note">LoRA объединяются с UNet и текстовыми энкодерами при конвертации. Для каждой комбинации нужна отдельная конвертация.</string>
     <string name="stage_weights">Подготовка весов модели…</string>
     <string name="stage_compile">Компиляция модели для NPU вашего телефона…</string>
     <string name="stage_assemble">Сохранение готовой модели…</string>
@@ -73,7 +73,7 @@
     <string name="info_spec_sd15">SD1.5: 512 × 512 — Snapdragon 8 Gen 1 и новее</string>
     <string name="info_spec_sdxl">SDXL: 1024 × 1024 — Snapdragon 8 Gen 3 и новее</string>
     <string name="info_spec_weights">Чекпоинты: Поддерживаются веса F16, F32 и BF16</string>
-    <string name="info_spec_loras">LoRA: Добавьте LoRA для UNet перед конвертацией; сила фиксируется в модели (LoRA для текстовых энкодеров не объединяются)</string>
+    <string name="info_spec_loras">LoRA: Добавьте LoRA перед конвертацией; веса для UNet и текстовых энкодеров объединяются, сила фиксируется в модели</string>
     <string name="info_help_title">Не удалось сконвертировать?</string>
     <string name="info_help_body">Нажмите «Экспортировать отчет для отладки» на вкладке «Конвертация». При сообщении о проблеме приложите журнал и укажите модель телефона и название чекпоинта.</string>
     <string name="vae_download_dialog_title">Загрузка VAE для SDXL</string>

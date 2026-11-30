@@ -43,9 +43,11 @@ needs compilation, loading, numerical and memory measurements.
 
 ### 4. Extend component and adapter fidelity
 
-Text-encoder LoRA merging remains unsupported even though CLIP base weights now
-come from the checkpoint. Add it only with encoder-output comparisons and
-regressions for existing UNet-only adapters. Additional adapter formats require
+Kohya text-encoder LoRA now merges into the checkpoint-owned CLIPs, with a
+byte-for-byte Python reference and regressions for existing UNet-only adapters
+([LIMITS.md](docs/LIMITS.md) §Text-encoder LoRA). Still needed: an encoder-output
+comparison against a reference CLIP with the same LoRA, and a phone conversion and
+render with a text-encoder LoRA. Additional adapter formats require
 their actual merge arithmetic; accepting an unfamiliar tensor name does not
 implement that format.
 

@@ -44,8 +44,10 @@ aid; measured results and limitations belong in the topic documents below.
   matching the published APKs). Set `NPUFORGE_SIGNING_PROPERTIES` to the
   absolute path of its `signing.properties`; a relative path resolves from
   `app/`. Never copy key material or passwords into the repository.
-- Extra unmatched LoRA tensors warn and leave the recognized UNet layers
-  usable. Text-encoder LoRA remains unsupported; BF16 is read as FP32.
+- Extra unmatched LoRA tensors warn and leave the recognized UNet and CLIP
+  layers usable. Kohya text-encoder LoRA merges into the checkpoint-owned CLIPs
+  (`componentconv`, reference `tools/te_lora_merge.py`; host-tested only, not
+  on a phone yet); Swap exports bake no LoRA. BF16 is read as FP32.
 - SDK libraries, generated templates/models and checkpoints stay excluded
   from source control. A fresh clone needs externally supplied artifacts for
   a working APK; see [docs/BUILD.md](docs/BUILD.md) and [NOTICE](NOTICE).

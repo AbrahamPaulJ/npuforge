@@ -91,10 +91,11 @@ Converting an ordinary 4-channel checkpoint into an inpainting model
 
 ## LoRA behavior
 
-Adapters are merged into UNet weights before quantization. Their strength is
-baked into the exported model, with no separate adapter computation at
-inference. Multiple adapters can be stacked; each strength combination produces
-a separate exported model. The app's strength slider spans −1.0 to 2.0.
+Adapters are merged into the UNet weights before quantization and into the
+checkpoint-owned CLIP weights before the text encoders are written. Their
+strength is baked into the exported model, with no separate adapter computation
+at inference. Multiple adapters can be stacked; each strength combination
+produces a separate exported model. The app's strength slider spans −1.0 to 2.0.
 
 | Implemented                                                                                          | Outside current support                                                       |
 |------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------|
@@ -102,21 +103,77 @@ a separate exported model. The app's strength slider spans −1.0 to 2.0.
 | Attention, ResNet, input/output convolution, down/up sampling and time/additional embedding mappings | Arbitrary adapter naming schemes                                              |
 | Linear and convolution down weights with a 1×1 up kernel                                             | Spatial up kernels and format-specific LoCon/LyCORIS/LoHa/DoRA/IA3 arithmetic |
 | F16/F32/BF16 adapters                                                                                | Other weight dtypes                                                           |
-| UNet merging                                                                                         | Text-encoder LoRA, including checkpoint-owned CLIPs                           |
+| UNet merging                                                                                         | Text-encoder LoRA in SD1.5 Swap and SDXL Swap exports (see below)             |
+| Kohya text-encoder merging (`lora_te_`, `lora_te1_`, `lora_te2_`), host-tested only                  | Text-encoder embeddings, CLIP-G `text_projection`, PEFT `text_encoder.*` keys |
 
 Kohya adapters may use module names derived from diffusers; that naming support
 is distinct from accepting a PEFT/diffusers adapter file format. DMD2-related
 ResNet and sampling mappings are implemented. Native and Python tests cover
 those mappings with both F16 and F32 weights.
 
-**Extra unmatched or unsupported tensors warn; they do not reject the whole
-adapter.** Recognized UNet layers continue to merge. Text-encoder modules are
-reported and skipped. An adapter with no matched UNet pairs still fails, as do
-invalid shapes that cannot be multiplied. A mixed-format file may therefore
-produce a partial merge; warning-only behavior is not full support for its
-unsupported features.
+### Text-encoder LoRA
 
-The merged-weight cache retains at most 128 MiB of payloads. Temporary merge
+**Host-tested only; not yet measured on a phone.** `componentconv` merges kohya
+text-encoder modules into the checkpoint's CLIP tensors in checkpoint space,
+before any graph rule reads them:
+
+    W' = W + strength × (alpha / rank) × (up @ down)
+
+The arithmetic is float32 (rank terms summed in order into a zero buffer, scaled
+once, then added; stacked adapters in the order given). Each merged tensor is
+then rounded to the checkpoint tensor's own dtype (F16 and BF16 round to nearest
+even, F32 is unchanged), exactly as if the merged checkpoint had been saved and
+then converted. A missing `alpha` means alpha = rank. The CLIP's usual encodings
+(FP16 CLIP-L, INT8 CLIP-G) follow unchanged.
+
+The key map is built forwards from each checkpoint key, as for the UNet:
+
+| Checkpoint tensor                                                                         | Kohya module                                                  |
+|-------------------------------------------------------------------------------------------|---------------------------------------------------------------|
+| `cond_stage_model.transformer.text_model.encoder.layers.N.<m>.weight`                     | `lora_te_text_model_encoder_layers_N_<m>`                     |
+| `conditioner.embedders.0.transformer.text_model.encoder.layers.N.<m>.weight`              | `lora_te1_text_model_encoder_layers_N_<m>`                    |
+| `conditioner.embedders.1.model.transformer.resblocks.N.attn.in_proj_weight`, row thirds   | `lora_te2_text_model_encoder_layers_N_self_attn_{q,k,v}_proj` |
+| `...resblocks.N.attn.out_proj.weight`, `mlp.c_fc.weight`, `mlp.c_proj.weight`             | `lora_te2_..._N_self_attn_out_proj`, `_mlp_fc1`, `_mlp_fc2`   |
+
+`<m>` is `self_attn.{q,k,v,out}_proj`, `mlp.fc1` or `mlp.fc2` (with underscores
+in the module name): the CLIP attention and MLP layers that kohya trains. CLIP-G
+is stored in OpenCLIP naming with a fused q/k/v matrix, so the q, k and v deltas
+land in rows 0 to 1279, 1280 to 2559 and 2560 to 3839 of `in_proj_weight`. A
+typical SDXL kohya adapter has 264 text-encoder modules (72 CLIP-L, 192 CLIP-G),
+and all of them map. Only tensors the exported graph reads are merged: the
+default SD1.5 clip skip 2 graph has no twelfth layer, so that layer's six modules
+are reported as unmatched; with clip skip 1 they merge.
+
+`tools/te_lora_merge.py` is the Python reference. Converting its merged
+checkpoint must give the same bytes as `componentconv --lora` on the original;
+`tests/test_te_lora.py` checks this on synthetic CLIPs in F16, F32 and BF16 with
+every CLIP encoding, fused q/k/v slicing and stacked adapters, and on one
+real-sized layer of each text encoder. The real SD1.5 and SDXL checkpoint key
+sets, with kohya module names and shapes, check the key map (native against
+Python). These are host checks: no phone conversion or render with a
+text-encoder LoRA has been made, so its effect on images is unmeasured here.
+
+**Swap exports do not bake text-encoder LoRA.** SD1.5 Swap and SDXL Swap reject
+baked LoRAs, because the generating app applies the UNet half per render through
+the graph's LoRA inputs. Baking only the text-encoder half into the exported CLIP
+would leave it active on every render, with or without that LoRA chosen, and
+would tie the export to one adapter's text conditioning. The generating app
+cannot apply text-encoder LoRA per render yet; the measured route for that is a
+merge into a cached CLIP copy at load ([SDXL-SWAP-TEMPLATE.md](SDXL-SWAP-TEMPLATE.md)).
+Swap behavior is therefore unchanged.
+
+**Extra unmatched or unsupported tensors warn; they do not reject the whole
+adapter.** Recognized UNet and text-encoder layers continue to merge. An adapter
+whose tensors are all text-encoder tensors is accepted when at least one module
+matches the CLIP, and leaves the UNet unchanged. An adapter that matches neither
+the UNet nor the CLIP still fails, as do invalid shapes that cannot be
+multiplied, non-finite adapter weights and an alpha that is not one finite
+value. A mixed-format file may therefore produce a partial merge; warning-only
+behavior is not full support for its unsupported features.
+
+The text-encoder merge decodes a whole CLIP tensor in float32 (the largest,
+CLIP-G `mlp.c_fc`, is 26 MB) and frees it after the last graph rule that reads
+it. The UNet merged-weight cache retains at most 128 MiB of payloads. Temporary merge
 buffers and source mappings are additional memory; this is not a process-wide
 RAM cap. Evicted tensors are recomputed with the same arithmetic.
 

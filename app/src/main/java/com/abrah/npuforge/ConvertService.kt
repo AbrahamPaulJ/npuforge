@@ -432,7 +432,9 @@ class ConvertService : Service() {
                         )
                     }
                     if (model == CheckpointInfo.Model.SD15_SWAP && loraSpecs.isNotEmpty()) {
-                        // Baking is the v1 route; Swap takes its LoRAs per render.
+                        // Baking is the v1 route; Swap takes its LoRAs per render. Their text-encoder
+                        // half is not baked into the CLIP either: it would act on every render, with
+                        // or without that LoRA chosen (docs/LIMITS.md, LoRA behavior).
                         throw Converter.Failure(
                             "SD1.5 Swap does not bake LoRAs in; choose them per render in the generating app.",
                         )
@@ -472,8 +474,10 @@ class ConvertService : Service() {
 
                     step++
                     post(getString(R.string.stage_clip))
+                    // Text-encoder LoRA modules are merged here; UNet modules at the weight stage.
                     Converter.stageClip(
                         this@ConvertService, ckpt, work, componentFiles, model, diagnostic, clipDirectory,
+                        loraFiles,
                     ) {
                         logLine(getString(R.string.stage_clip), it)
                     }

@@ -1,5 +1,6 @@
 // Reconstruct checkpoint-owned SD1.5/SDXL MNN CLIPs from a weight-free graph recipe.
-// Usage: componentconv <components-directory> <checkpoint> <output-directory>
+// Usage: componentconv <components-directory> <checkpoint> <output-directory> [--lora <file>[:<strength>]] ...
+// Kohya text-encoder LoRA is merged in checkpoint space first (see "text-encoder LoRA" below).
 // Rows are decoded/written independently; even token embeddings never expand in RAM.
 // Dense INT8 encoding follows MNN 3.6.1 IDSTEncoder.hpp and WeightQuantAndCoding.cpp.
 // See docs/CLIP-COMPONENTS.md for format, provenance and verification.
@@ -11,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -234,7 +236,208 @@ void bounds(uint64_t offset, uint64_t count, uint64_t size) {
     if (offset > size || count > size - offset) fail("CLIP recipe output range exceeds file");
 }
 
-void convert(const char* directory, const char* checkpointPath, const char* destination) {
+uint16_t toBfloat16(float value) {
+    uint32_t bits; std::memcpy(&bits, &value, 4);
+    bits += 0x7fff + ((bits >> 16) & 1);  // round to nearest, ties to even
+    return static_cast<uint16_t>(bits >> 16);
+}
+
+// Decodes a whole F16/F32/BF16 tensor of `file` to float32 after checking its byte range.
+std::vector<float> readTensor(const Checkpoint& file, const std::string& name) {
+    const auto found = file.tensors.find(name);
+    if (found == file.tensors.end()) fail("missing tensor " + name);
+    const Tensor& tensor = found->second;
+    const unsigned width = tensor.dtype == "F32" ? 4 : (tensor.dtype == "F16" || tensor.dtype == "BF16") ? 2 : 0;
+    if (!width) fail("unsupported tensor dtype " + tensor.dtype + ": " + name);
+    uint64_t count = 1;
+    for (const uint64_t dimension : tensor.shape) {
+        if (dimension && count > UINT64_MAX / dimension / width) fail("tensor size overflow: " + name);
+        count *= dimension;
+    }
+    if (tensor.offsets.size() != 2 || tensor.offsets[1] < tensor.offsets[0] || tensor.offsets[1] - tensor.offsets[0] != count * width ||
+        tensor.offsets[1] > file.mapping.size - file.base) fail("invalid tensor data range: " + name);
+    const uint8_t* source = file.mapping.data + file.base + tensor.offsets[0];
+    std::vector<float> values(static_cast<size_t>(count));
+    for (size_t i = 0; i < values.size(); ++i) {
+        uint16_t bits;
+        if (width == 4) std::memcpy(&values[i], source + i * 4, 4);
+        else { std::memcpy(&bits, source + i * 2, 2); values[i] = tensor.dtype == "F16" ? fromHalf(bits) : fromBfloat16(bits); }
+    }
+    return values;
+}
+
+// ------------------------------------------------------- text-encoder LoRA ----
+//
+// Kohya text-encoder LoRA, merged in CHECKPOINT space before any rule reads a weight:
+//     W' = W + strength * (alpha / rank) * (up @ down)
+// in float32, then rounded to the source tensor's own dtype, exactly as if the merged
+// checkpoint had been saved and converted without a LoRA. tools/te_lora_merge.py is the
+// byte-for-byte reference; keep -ffp-contract=off (an FMA changes the rounding).
+//
+// Module names are built FORWARDS from each checkpoint key, never parsed back, because
+// kohya's "." -> "_" is not reversible (q_proj, self_attn and fc1 contain underscores):
+//   SD1.5   cond_stage_model.transformer.text_model.encoder.layers.N.<member>.weight
+//           -> lora_te_text_model_encoder_layers_N_<member with "_">
+//   SDXL L  conditioner.embedders.0.transformer.text_model.encoder.layers.N.<member>.weight
+//           -> lora_te1_text_model_encoder_layers_N_<member with "_">
+//   SDXL G  conditioner.embedders.1.model.transformer.resblocks.N. (OpenCLIP naming)
+//           attn.in_proj_weight rows [0,d) [d,2d) [2d,3d) -> lora_te2_..._N_self_attn_{q,k,v}_proj
+//           attn.out_proj.weight -> self_attn_out_proj, mlp.c_fc.weight -> mlp_fc1,
+//           mlp.c_proj.weight -> mlp_fc2
+// where <member> is self_attn.{q,k,v,out}_proj or mlp.fc{1,2}: the modules kohya trains
+// (CLIPAttention and CLIPMLP). The fused OpenCLIP q/k/v matrix is cat([q,k,v]) by rows.
+
+struct TextTarget { std::string module; uint64_t row, rows; };
+
+std::string underscored(std::string value) { for (char& c : value) if (c == '.') c = '_'; return value; }
+
+// Splits "<prefix><digits>.<member>"; false for any other key.
+bool layerMember(const std::string& key, const std::string& prefix, std::string& layer, std::string& member) {
+    if (key.compare(0, prefix.size(), prefix) != 0) return false;
+    size_t end = prefix.size();
+    while (end < key.size() && key[end] >= '0' && key[end] <= '9') ++end;
+    if (end == prefix.size() || end >= key.size() || key[end] != '.') return false;
+    layer = key.substr(prefix.size(), end - prefix.size());
+    member = key.substr(end + 1);
+    return true;
+}
+
+// Every kohya module that writes into checkpoint tensor `key`, with the rows it covers.
+std::vector<TextTarget> textTargets(const std::string& key, const Tensor& tensor) {
+    std::vector<TextTarget> out;
+    if (tensor.shape.size() != 2 || !tensor.shape[0]) return out;
+    const uint64_t rows = tensor.shape[0];
+    static const char* const members[] = {"self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj",
+                                          "self_attn.out_proj", "mlp.fc1", "mlp.fc2"};
+    static const std::pair<const char*, const char*> towers[] = {
+        {"cond_stage_model.transformer.text_model.encoder.layers.", "lora_te_"},
+        {"conditioner.embedders.0.transformer.text_model.encoder.layers.", "lora_te1_"},
+    };
+    std::string layer, member;
+    for (const auto& tower : towers) {
+        if (!layerMember(key, tower.first, layer, member)) continue;
+        for (const char* name : members)
+            if (member == std::string(name) + ".weight")
+                out.push_back({std::string(tower.second) + "text_model_encoder_layers_" + layer + "_" + underscored(name), 0, rows});
+        return out;
+    }
+    if (!layerMember(key, "conditioner.embedders.1.model.transformer.resblocks.", layer, member)) return out;
+    const std::string module = "lora_te2_text_model_encoder_layers_" + layer + "_";
+    if (member == "attn.in_proj_weight") {
+        if (rows % 3) return out;
+        static const char* const parts[] = {"self_attn_q_proj", "self_attn_k_proj", "self_attn_v_proj"};
+        for (uint64_t i = 0; i < 3; ++i) out.push_back({module + parts[i], rows / 3 * i, rows / 3});
+    } else if (member == "attn.out_proj.weight") out.push_back({module + "self_attn_out_proj", 0, rows});
+    else if (member == "mlp.c_fc.weight") out.push_back({module + "mlp_fc1", 0, rows});
+    else if (member == "mlp.c_proj.weight") out.push_back({module + "mlp_fc2", 0, rows});
+    return out;
+}
+
+bool textEncoderTensor(const std::string& name) {
+    return name.compare(0, 7, "lora_te") == 0 || name.compare(0, 13, "text_encoder.") == 0 ||
+           name.compare(0, 15, "text_encoder_2.") == 0;
+}
+bool endsWith(const std::string& value, const char* suffix) {
+    const size_t length = std::strlen(suffix);
+    return value.size() >= length && value.compare(value.size() - length, length, suffix) == 0;
+}
+
+struct TextMod { const Checkpoint* file; std::string module; uint64_t row, rows; float scale; };
+
+struct TextLoras {
+    std::vector<std::unique_ptr<Checkpoint>> files;
+    std::unordered_map<std::string, std::vector<TextMod>> byKey;  // checkpoint key -> mods, in adapter order
+
+    // `spec` is "path[:strength]", as tplconv takes it. `sources` are the recipe's
+    // checkpoint keys, sorted; a module whose tensor the graph does not use stays unmatched.
+    void add(const std::string& spec, const Checkpoint& checkpoint, const std::vector<std::string>& sources) {
+        std::string path = spec;
+        float strength = 1.0f;
+        const size_t colon = spec.rfind(':');
+        if (colon != std::string::npos && colon > 1) {
+            try { strength = std::stof(spec.substr(colon + 1)); path = spec.substr(0, colon); }
+            catch (...) { path = spec; }
+        }
+        if (!std::isfinite(strength)) fail(path + ": LoRA strength must be finite");
+        files.push_back(std::make_unique<Checkpoint>(path));
+        const Checkpoint& lora = *files.back();
+        size_t matched = 0;
+        std::unordered_map<std::string, bool> used;
+        for (const std::string& key : sources) {
+            const Tensor& tensor = checkpoint.tensors.at(key);
+            for (const TextTarget& target : textTargets(key, tensor)) {
+                const auto down = lora.tensors.find(target.module + ".lora_down.weight");
+                const auto up = lora.tensors.find(target.module + ".lora_up.weight");
+                if (down == lora.tensors.end() || up == lora.tensors.end()) continue;
+                const auto& ds = down->second.shape;
+                const auto& us = up->second.shape;
+                if (ds.size() != 2 || us.size() != 2 || !ds[0] || ds[0] != us[1] || us[0] != target.rows || ds[1] != tensor.shape[1])
+                    fail(target.module + ": invalid text-encoder LoRA down/up shapes or rank");
+                const float rank = static_cast<float>(ds[0]);
+                float alpha = rank;
+                if (lora.tensors.count(target.module + ".alpha")) {
+                    const auto values = readTensor(lora, target.module + ".alpha");
+                    if (values.size() != 1 || !std::isfinite(values[0])) fail(target.module + ": LoRA alpha must be one finite value");
+                    alpha = values[0];
+                    used[target.module + ".alpha"] = true;
+                }
+                byKey[key].push_back({&lora, target.module, target.row, target.rows, strength * alpha / rank});
+                used[target.module + ".lora_down.weight"] = used[target.module + ".lora_up.weight"] = true;
+                ++matched;
+            }
+        }
+        size_t modules = 0;
+        bool other = false;
+        std::vector<std::string> unmatched;
+        for (const auto& tensor : lora.tensors) {
+            if (!textEncoderTensor(tensor.first)) { other = true; continue; }
+            if (endsWith(tensor.first, ".lora_down.weight") || endsWith(tensor.first, ".lora_A.weight")) ++modules;
+            if (!used.count(tensor.first)) unmatched.push_back(tensor.first);
+        }
+        std::printf("text-encoder LoRA %s strength %.3f: %zu of %zu modules merged into the CLIP; %zu unmatched text-encoder tensors\n",
+                    path.c_str(), strength, matched, modules, unmatched.size());
+        if (!unmatched.empty()) {
+            std::sort(unmatched.begin(), unmatched.end());
+            std::printf("warning: %s: ignoring %zu unsupported or unmatched text-encoder adapter tensors (first: '%s'); merging the matched CLIP layers\n",
+                        path.c_str(), unmatched.size(), unmatched.front().c_str());
+        }
+        std::fflush(stdout);
+        // Neither half matched: an adapter with UNet tensors is judged by the UNet stage.
+        if (!matched && !other) fail(path + ": LoRA matched no text-encoder tensors and has no UNet tensors");
+    }
+
+    // The merged float32 values of checkpoint tensor `key`, rounded to its dtype.
+    std::vector<float> merged(const Checkpoint& checkpoint, const std::string& key) const {
+        const Tensor& tensor = checkpoint.tensors.at(key);
+        std::vector<float> weight = readTensor(checkpoint, key);
+        const size_t cols = static_cast<size_t>(tensor.shape[1]);
+        for (const TextMod& mod : byKey.at(key)) {
+            const std::vector<float> down = readTensor(*mod.file, mod.module + ".lora_down.weight");
+            const std::vector<float> up = readTensor(*mod.file, mod.module + ".lora_up.weight");
+            for (const float value : down) if (!std::isfinite(value)) fail(mod.module + ": nonfinite text-encoder LoRA weight");
+            for (const float value : up) if (!std::isfinite(value)) fail(mod.module + ": nonfinite text-encoder LoRA weight");
+            const size_t rows = static_cast<size_t>(mod.rows), rank = down.size() / cols;
+            // Sum the rank-R product into a zero buffer, scale once, then add: the same
+            // association as `W + scale * (up @ down)` with the rank terms in order.
+            std::vector<float> delta(rows * cols, 0.0f);
+            for (size_t o = 0; o < rows; ++o)
+                for (size_t r = 0; r < rank; ++r) {
+                    const float a = up[o * rank + r];
+                    const float* d = &down[r * cols];
+                    float* destination = &delta[o * cols];
+                    for (size_t i = 0; i < cols; ++i) destination[i] += a * d[i];
+                }
+            float* target = &weight[static_cast<size_t>(mod.row) * cols];
+            for (size_t k = 0; k < delta.size(); ++k) target[k] += mod.scale * delta[k];
+        }
+        if (tensor.dtype == "F16") for (float& value : weight) value = fromHalf(toHalf(value));
+        else if (tensor.dtype == "BF16") for (float& value : weight) value = fromBfloat16(toBfloat16(value));
+        return weight;
+    }
+};
+
+void convert(const char* directory, const char* checkpointPath, const char* destination,
+             const std::vector<std::string>& loraSpecs = {}) {
     Mapping recipe(std::string(directory) + "/clip_recipe.bin");
     Reader reader{recipe.data, recipe.size};
     if (std::memcmp(reader.bytes(8), "CLIPRCP1", 8)) fail("unsupported CLIP recipe");
@@ -281,6 +484,17 @@ void convert(const char* directory, const char* checkpointPath, const char* dest
         rules.push_back(std::move(rule));
     }
     if (reader.position != reader.size) fail("unexpected bytes after CLIP recipe");
+    TextLoras loras;
+    std::unordered_map<std::string, size_t> lastUse;  // merged tensors are freed after their last rule
+    if (!loraSpecs.empty()) {
+        std::vector<std::string> sources;
+        for (const auto& rule : rules) sources.push_back(rule.source);
+        std::sort(sources.begin(), sources.end());
+        sources.erase(std::unique(sources.begin(), sources.end()), sources.end());
+        for (const auto& spec : loraSpecs) loras.add(spec, checkpoint, sources);
+        for (size_t i = 0; i < rules.size(); ++i) if (loras.byKey.count(rules[i].source)) lastUse[rules[i].source] = i;
+    }
+    std::unordered_map<std::string, std::vector<float>> merged;
     if (mkdir(destination, 0700) && errno != EEXIST) systemError("create CLIP output directory");
     for (auto& output : outputs) {
         const std::string path = std::string(destination) + "/" + output.name;
@@ -293,9 +507,16 @@ void convert(const char* directory, const char* checkpointPath, const char* dest
     std::fflush(stdout);
     size_t completed = 0;
     const size_t pageSize = static_cast<size_t>(sysconf(_SC_PAGESIZE));
-    for (const auto& rule : rules) {
+    for (size_t ruleIndex = 0; ruleIndex < rules.size(); ++ruleIndex) {
+        const auto& rule = rules[ruleIndex];
         const auto& tensor = *rule.tensor;
         const auto* source = checkpoint.mapping.data + checkpoint.base + tensor.offsets[0];
+        const std::vector<float>* lora = nullptr;
+        if (lastUse.count(rule.source)) {
+            auto found = merged.find(rule.source);
+            if (found == merged.end()) found = merged.emplace(rule.source, loras.merged(checkpoint, rule.source)).first;
+            lora = &found->second;
+        }
         const int fd = outputs[rule.file].fd;
         std::vector<float> row(rule.cols);
         std::vector<uint16_t> half(rule.encoding == 1 ? rule.cols : 0);
@@ -304,7 +525,8 @@ void convert(const char* directory, const char* checkpointPath, const char* dest
             for (uint32_t c = 0; c < rule.cols; ++c) {
                 const uint64_t index = (rule.flags & 1) ? static_cast<uint64_t>(rule.sourceRow + c) * rule.sourceCols + r : static_cast<uint64_t>(rule.sourceRow + r) * rule.sourceCols + c;
                 float value;
-                if (tensor.dtype == "F16") { uint16_t bits; std::memcpy(&bits, source + index * 2, 2); value = fromHalf(bits); }
+                if (lora) value = (*lora)[index];
+                else if (tensor.dtype == "F16") { uint16_t bits; std::memcpy(&bits, source + index * 2, 2); value = fromHalf(bits); }
                 else if (tensor.dtype == "BF16") { uint16_t bits; std::memcpy(&bits, source + index * 2, 2); value = fromBfloat16(bits); }
                 else std::memcpy(&value, source + index * 4, 4);
                 value *= rule.multiplier;
@@ -345,6 +567,7 @@ void convert(const char* directory, const char* checkpointPath, const char* dest
         const uintptr_t begin = reinterpret_cast<uintptr_t>(source) & ~(pageSize - 1);
         const uintptr_t end = (reinterpret_cast<uintptr_t>(source) + tensor.offsets[1] - tensor.offsets[0] + pageSize - 1) & ~(pageSize - 1);
         madvise(reinterpret_cast<void*>(begin), end - begin, MADV_DONTNEED);
+        if (lora && lastUse[rule.source] == ruleIndex) merged.erase(rule.source);
         if (++completed % 32 == 0 || completed == rules.size()) { std::printf("CLIP weights: %zu/%zu tensors\n", completed, rules.size()); std::fflush(stdout); }
     }
     for (auto& output : outputs) { if (::close(output.fd)) systemError("close " + output.name); output.fd = -1; }
@@ -353,7 +576,13 @@ void convert(const char* directory, const char* checkpointPath, const char* dest
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 4) { std::fprintf(stderr, "usage: componentconv <components-directory> <checkpoint.safetensors> <output-directory>\n"); return 2; }
-    try { convert(argv[1], argv[2], argv[3]); return 0; }
+    std::vector<std::string> loras;
+    bool usage = argc < 4;
+    for (int i = 4; !usage && i < argc; ++i) {
+        if (std::strcmp(argv[i], "--lora") == 0 && i + 1 < argc) loras.push_back(argv[++i]);
+        else usage = true;
+    }
+    if (usage) { std::fprintf(stderr, "usage: componentconv <components-directory> <checkpoint.safetensors> <output-directory> [--lora <file.safetensors>[:<strength>]] ...\n"); return 2; }
+    try { convert(argv[1], argv[2], argv[3], loras); return 0; }
     catch (const std::exception& error) { std::fprintf(stderr, "%s\n", error.what()); return 1; }
 }
