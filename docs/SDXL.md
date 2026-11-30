@@ -45,9 +45,12 @@ peak-RAM measurement was captured for either successful run.
 - QAIRT 2.50.0.260828, 8 MB VTCM, burst profile; the config names v75 /
   soc_model 57, but an on-phone compile builds for the phone's own arch
   ([LIMITS.md](LIMITS.md), checked 28 September 2026).
-- New conversions write checkpoint-owned MNN CLIP-L/CLIP-G and embeddings,
-  and compile checkpoint-owned QNN VAE encoder/decoder graphs. Only the standard
-  tokenizer is shared. No SDXL donor download is used.
+- New conversions write checkpoint-owned MNN CLIP-L/CLIP-G and embeddings.
+  The VAE is not the checkpoint's: the stock SDXL VAE overflows in HTP's FP16
+  arithmetic (black images), so the encoder/decoder are compiled on the phone,
+  once, from `madebyollin/sdxl-vae-fp16-fix` through the same VAE templates and
+  cached ([LIMITS.md](LIMITS.md), checkpoint components). Up to 1.0.12 they
+  were Mr.J's precompiled v75 contexts, which fail on v73 phones.
 - CLIP-L stores FP16 weights; CLIP-G uses the verified MNN INT8 representation.
   VAE graph arithmetic on HTP is FP16, with float32 planar external tensors.
   This does not establish compatibility with VAEs requiring float32 arithmetic.

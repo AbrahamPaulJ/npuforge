@@ -34,7 +34,8 @@ aid; measured results and limitations belong in the topic documents below.
   A context-binary checksum or a successful compile is not an image-quality
   measurement.
 - The app uses checkpoint-owned CLIP for both families and checkpoint-owned
-  VAE for SD1.5; SDXL downloads Mr.J's precompiled VAE contexts
+  VAE for SD1.5; SDXL compiles the fp16-fix VAE on the phone once and caches it
+  (`SdxlVae.kt`; up to 1.0.12 it downloaded Mr.J's v75-only contexts)
   ([docs/LIMITS.md](docs/LIMITS.md) §Downloads).
 - Share test builds as `assemblePreview`, never the debug APK: debug carries
   Local Dream's CC BY-NC backend and the DSP probe. SD1.5 exports need

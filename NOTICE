@@ -15,7 +15,7 @@ Artifact boundaries
 | SD1.5 inpaint template (template_inpaint/) | Only sources.txt and htp_config.json tracked; built into the APK | Same non-commercial provenance as section 2; see docs/SD15-INPAINT.md |
 | SD1.5 Swap template (template_swap/) | Only sources.txt, htp_config*.json and lora_targets.json tracked; built into the APK | Same non-commercial provenance as section 2 (DreamShaper-authored, LoRA/ControlNet inputs added); see docs/SD15-LORA-CN-TEMPLATE.md |
 | SD1.5 inpainting difference | Downloaded on demand; not in the repository | CreativeML OpenRAIL-M; see section 5 |
-| SDXL VAE contexts | Downloaded on demand from Mr-J-369/Fancy-AI | That repository's terms; see section 5 |
+| SDXL VAE source weights | Downloaded on demand from madebyollin/sdxl-vae-fp16-fix, compiled on the phone | MIT; see section 5 |
 | Qualcomm QAIRT/QNN runtime and compiler files | Excluded | Supplied under Qualcomm's applicable SDK terms |
 | Generated libqnn_model.so libraries and component assets | Excluded | Generated locally; not relicensed by this repository |
 | User checkpoints and LoRAs | Excluded | Respective model/adapter licenses |
@@ -70,8 +70,8 @@ upstream terms.
 
 Users supply checkpoints and LoRAs under their respective licenses. New SD1.5
 conversions use the selected checkpoint's own CLIP and VAE weights; SDXL
-conversions use its own CLIP weights and the downloaded SDXL VAE contexts
-(section 5).
+conversions use its own CLIP weights and SDXL VAE contexts compiled on the
+phone from the downloaded fp16-fix VAE (section 5).
 The standard tokenizer is bundled in locally prepared assets.
 
 The legacy backup workflow can download shared-component archives from xororz's
@@ -102,10 +102,11 @@ or the independent mirror hf-mirror.com, and can instead be imported from a file
   difference sd-v1-5-inpainting minus v1-5-pruned-emaonly, both released by
   RunwayML under the CreativeML OpenRAIL-M license, whose use restrictions
   carry over to models made with it.
-- SDXL VAE contexts (Mr-J-369/Fancy-AI, vae_encoder.bin and vae_decoder.bin):
-  precompiled QNN contexts published by the Fancy-Ai maintainer. Their terms are
-  that repository's; this project does not relicense them. The historical shared
-  SDXL VAE was derived from madebyollin/sdxl-vae-fp16-fix.
+- SDXL VAE (madebyollin/sdxl-vae-fp16-fix, sdxl.vae.safetensors, MIT): downloaded
+  at a pinned commit and compiled into vae_encoder.bin and vae_decoder.bin on the
+  user's phone. Versions up to 1.0.12 instead downloaded precompiled contexts from
+  Mr-J-369/Fancy-AI (that repository's terms; also derived from fp16-fix); a
+  user may still import such a zip in the Utility tab.
 
 The SD1.5 inpaint template was calibrated on Lykon's DreamShaper 8 Inpainting
 (CreativeML OpenRAIL-M) and exported through the same Local Dream path as the

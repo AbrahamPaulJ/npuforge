@@ -470,10 +470,12 @@ object Converter {
             // ⚠ SM8735 (8s Gen 4) is v73 without fp16 execution, and the SD1.5 VAE graphs
             // compute in fp16: the device rejects their float32 -> float16 conversion
             // node while composing the graph (September 2026 reports).
+            // The SDXL VAE graphs are FP16 too (SdxlVae), so SDXL stops at the same place.
             if ("FLOAT_16" in e.log && "VALIDATION_ERROR" in e.log) {
+                val family = if (model.isSdxl) "SDXL" else "SD1.5"
                 throw Failure(
                     "This phone's NPU (${Build.SOC_MODEL}) cannot run fp16 operations, which the " +
-                        "SD1.5 $component graph needs. SD1.5 conversion is not supported on this chip yet.",
+                        "$family $component graph needs. $family conversion is not supported on this chip yet.",
                     e.log,
                 )
             }

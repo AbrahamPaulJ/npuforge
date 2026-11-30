@@ -26,11 +26,22 @@ QNN context contract. Device/runtime requirements apply in both apps.
 | Full-component phone evidence | New component path still needs a specific phone result | Reported successful Illustrious conversion and generation   |
 
 The graph templates and tokenizer are shared; component weights come from the
-selected checkpoint, with one exception: SDXL conversions download Mr.J's
-precompiled SDXL VAE contexts (`Mr-J-369/Fancy-AI`, ~192 MB, once) instead of
-compiling the checkpoint's VAE; the Utility tab exports and imports them.
-Both VAE graphs are included, even for a text-to-image workload that uses only
-the decoder.
+selected checkpoint, with one exception: the SDXL VAE. Its weights are
+`madebyollin/sdxl-vae-fp16-fix` (MIT), not the checkpoint's, because HTP
+computes the VAE in FP16 and the stock SDXL VAE overflows there (black images,
+September 2026). From the version after 1.0.12 the app builds both SDXL VAE
+contexts **on the phone, once, for the phone's own arch**: it downloads the
+fp16-fix source (334.6 MB, SHA-256 pinned), writes packs through the
+`components_sdxl/vae_*` templates, compiles them, caches them in
+`filesDir/vae_sdxl` with a stamp (recipe, QAIRT version, SoC) and deletes the
+source. Up to 1.0.12 every SDXL export carried Mr.J's precompiled v75
+contexts, which cannot load on v73 phones: the UNet ran and the decode failed
+with `Request feature arch with value 75 unsupported` (Nightmare #160, SM8735).
+A cache without a matching stamp, such as those downloaded contexts, is
+rebuilt; a VAE zip imported in the Utility tab is used as is. Both VAE graphs
+are included, even for a text-to-image workload that uses only the decoder.
+Phones without fp16 (SM8735) cannot compile the FP16 VAE and now stop with a
+clear message instead of exporting a model that fails at decode.
 
 ### Prediction type
 
@@ -50,7 +61,7 @@ do not contain the marker. This does not alter the QNN graph. See
 
 | File | When | Source |
 |---|---|---|
-| SDXL VAE contexts, ~192 MB | First SDXL conversion (the app also offers it at launch) | `huggingface.co/Mr-J-369/Fancy-AI`, or a VAE zip imported in the Utility tab |
+| SDXL VAE source (fp16-fix), 334.6 MB | First SDXL conversion on a phone, then compiled there and deleted | `huggingface.co/madebyollin/sdxl-vae-fp16-fix` (pinned commit), or a VAE zip imported in the Utility tab |
 | SD1.5 inpainting difference, 1.72 GB | First plain-SD1.5 → inpainting conversion | `huggingface.co/AbrahamPJ/npuforge-sd15-inpaint-diff`, or a copy chosen with *Use downloaded file* |
 
 Both downloads resume a partial file and alternate between huggingface.co and

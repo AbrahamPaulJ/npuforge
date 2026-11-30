@@ -884,8 +884,8 @@ private fun ConvertScreen() {
 
                     Button(
                         onClick = {
-                            val vaeDir = File(context.filesDir, "vae_sdxl")
-                            val missing = !File(vaeDir, "vae_decoder.bin").isFile || !File(vaeDir, "vae_encoder.bin").isFile
+                            // Not yet built on this phone (or only an older build's downloaded contexts).
+                            val missing = !SdxlVae.isReady(context)
                             if (sdxlSwapInpaint && !SdxlInpaintDiff.isReady(context)) {
                                 // Asked first: the 5.1 GB difference is the big download (the conversion
                                 // fetches the VAE too if it is missing).
@@ -970,7 +970,12 @@ private fun ConvertScreen() {
                             pendingConversionModel = null
                         },
                         title = { Text(stringResource(R.string.vae_download_dialog_title)) },
-                        text = { Text(stringResource(R.string.vae_download_dialog_message)) },
+                        text = {
+                            Text(stringResource(
+                                R.string.vae_download_dialog_message,
+                                "${SdxlVae.SOURCE_MB} MB", "${SdxlVae.BUILD_MINUTES} min",
+                            ))
+                        },
                         confirmButton = {
                             TextButton(onClick = {
                                 showVaeDownloadDialog = false
@@ -1326,6 +1331,8 @@ fun UtilityScreen() {
                         }
                     }
                 }
+                // The user's own contexts: used as they are, not rebuilt.
+                if (imported.size == 2) SdxlVae.markImported(context)
                 // The picker accepts any file type, so a zip without the VAE is not a success.
                 Toast.makeText(
                     context, if (imported.size == 2) vaeImportedStr else importFailedStr, Toast.LENGTH_SHORT,

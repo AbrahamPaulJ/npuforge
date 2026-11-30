@@ -68,7 +68,7 @@
     <string name="active_process">Выполняется конвертация</string>
     <string name="info_use_title">Как использовать готовую модель</string>
     <string name="info_use_body">Сконвертируйте чекпоинт SD1.5 или SDXL в формате .safetensors, затем импортируйте ZIP из Download/npuforge в Fancy-Ai или Nightmare Mobile. Конвертация работает без интернета.</string>
-    <string name="stage_vae_download">Загрузка VAE для SDXL…</string>
+    <string name="stage_vae_download">Загрузка исходного SDXL VAE…</string>
     <string name="info_formats_title">Модели и LoRA</string>
     <string name="info_spec_sd15">SD1.5: 512 × 512 — Snapdragon 8 Gen 1 и новее</string>
     <string name="info_spec_sdxl">SDXL: 1024 × 1024 — Snapdragon 8 Gen 3 и новее</string>
@@ -76,9 +76,9 @@
     <string name="info_spec_loras">LoRA: Добавьте LoRA перед конвертацией; веса для UNet и текстовых энкодеров объединяются, сила фиксируется в модели</string>
     <string name="info_help_title">Не удалось сконвертировать?</string>
     <string name="info_help_body">Нажмите «Экспортировать отчет для отладки» на вкладке «Конвертация». При сообщении о проблеме приложите журнал и укажите модель телефона и название чекпоинта.</string>
-    <string name="vae_download_dialog_title">Загрузка VAE для SDXL</string>
-    <string name="vae_download_dialog_message">Для SDXL требуется однократная загрузка оптимизированных компонентов VAE (~192 МБ). Скачать сейчас для последующей работы без интернета?</string>
-    <string name="vae_download_dialog_confirm">Скачать</string>
+    <string name="vae_download_dialog_title">Подготовка SDXL VAE</string>
+    <string name="vae_download_dialog_message">Для SDXL кодировщик и декодер изображений один раз собираются для этого телефона: загрузка %1$s (SDXL VAE, устойчивый к FP16), затем около %2$s сборки. Последующие конвертации SDXL используют их повторно. Подготовить сейчас?</string>
+    <string name="vae_download_dialog_confirm">Подготовить</string>
     <string name="vae_download_dialog_cancel">Позже</string>
     <string name="stage_validate">Проверка компонентов чекпоинта…</string>
     <string name="stage_clip">Конвертация текстовых энкодеров…</string>
@@ -93,12 +93,12 @@
     <string name="cache_cleared">Кэш и временные файлы очищены.</string>
     <string name="vae_exported">SDXL VAE экспортирован.</string>
     <string name="vae_imported">SDXL VAE импортирован.</string>
-    <string name="vae_not_found">Файлы SDXL VAE не найдены. Сначала скачайте их.</string>
+    <string name="vae_not_found">SDXL VAE ещё нет. Он собирается при первой конвертации SDXL.</string>
     <string name="import_failed">Ошибка импорта.</string>
     <string name="utility_storage_title">Управление памятью</string>
     <string name="utility_storage_desc">Освободите место, удалив временные файлы конвертации и кэшированные данные. Экспортированные модели не будут удалены.</string>
     <string name="utility_vae_title">Компоненты SDXL VAE</string>
-    <string name="utility_vae_desc">Экспортируйте или импортируйте скачанные файлы SDXL VAE, чтобы избежать повторной загрузки через сеть на других устройствах или после переустановки.</string>
+    <string name="utility_vae_desc">Экспорт или импорт файлов SDXL VAE этого телефона. Они собраны под чип этого телефона: работают и на более новых чипах, но не на более старых.</string>
     <string name="info_spec_sd15_inpaint">SD1.5 inpainting: 9-канальные inpainting-модели (релизы «-inpainting») определяются автоматически и экспортируются как inpainting-модель</string>
     <string name="mode_label">Конвертировать как</string>
     <string name="mode_txt2img">Текст в изображение</string>

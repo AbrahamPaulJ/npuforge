@@ -64,7 +64,7 @@
     <string name="active_process">Conversion in progress</string>
     <string name="info_use_title">Use your converted model</string>
     <string name="info_use_body">Convert an SD1.5 or SDXL .safetensors checkpoint, then import the ZIP from Download/npuforge into Fancy-Ai or Nightmare Mobile. Conversion works offline.</string>
-    <string name="stage_vae_download">Downloading SDXL VAE…</string>
+    <string name="stage_vae_download">Downloading the SDXL VAE source…</string>
     <string name="info_formats_title">Models and LoRAs</string>
     <string name="info_spec_sd15">SD1.5: 512 × 512 — Snapdragon 8 Gen 1 and above</string>
     <string name="info_spec_sdxl">SDXL: 1024 × 1024 — Snapdragon 8 Gen 3 and above</string>
@@ -89,9 +89,9 @@ If the download keeps stopping, download sd15inp_diff_f16.safetensors from huggi
     <string name="info_spec_loras">LoRA: Add LoRAs before converting; their UNet and text-encoder weights are merged and strengths are baked into the exported model</string>
     <string name="info_help_title">Conversion failed?</string>
     <string name="info_help_body">Use “Save full troubleshooting log” on the Convert tab. Include the log, phone model and checkpoint name when reporting the problem.</string>
-    <string name="vae_download_dialog_title">Download SDXL VAE</string>
-    <string name="vae_download_dialog_message">SDXL requires a one-time download of optimized VAE components (~192 MB). Download now to enable offline conversions later?</string>
-    <string name="vae_download_dialog_confirm">Download</string>
+    <string name="vae_download_dialog_title">Prepare the SDXL VAE</string>
+    <string name="vae_download_dialog_message">SDXL needs its image encoder and decoder built once for this phone: a %1$s download (the FP16-safe SDXL VAE), then about %2$s of building. Later SDXL conversions reuse them. Prepare now?</string>
+    <string name="vae_download_dialog_confirm">Prepare</string>
     <string name="vae_download_dialog_cancel">Later</string>
     <string name="stage_validate">Checking checkpoint components…</string>
     <string name="stage_clip">Converting text encoders…</string>
@@ -106,12 +106,12 @@ If the download keeps stopping, download sd15inp_diff_f16.safetensors from huggi
     <string name="cache_cleared">Cache and temporary files cleared.</string>
     <string name="vae_exported">SDXL VAE exported.</string>
     <string name="vae_imported">SDXL VAE imported.</string>
-    <string name="vae_not_found">SDXL VAE files not found. Download them first.</string>
+    <string name="vae_not_found">No SDXL VAE yet. It is built on the first SDXL conversion.</string>
     <string name="import_failed">Import failed.</string>
     <string name="utility_storage_title">Storage management</string>
     <string name="utility_storage_desc">Free up space by removing temporary conversion files and cached data. This will not delete your exported models.</string>
     <string name="utility_vae_title">SDXL VAE components</string>
-    <string name="utility_vae_desc">Export or import downloaded SDXL VAE files to bypass the network download step on other devices or after a reinstall.</string>
+    <string name="utility_vae_desc">Export or import this phone\'s SDXL VAE files. They are built for this phone\'s chip: they also work on newer chips, not on older ones.</string>
     <string name="inpaint_diff_dialog_import">Use downloaded file</string>
     <string name="stage_inpaint_diff_import">Importing inpainting difference…</string>
     <string name="clip_skip_label">Clip skip</string>

@@ -209,40 +209,15 @@ class ConvertService : Service() {
         post(stage, t.take(80))
     }
 
-    /**
-     * Mr.J's SDXL VAE contexts from the Fancy-AI Hugging Face repository.
-     * Resumable and mirrored through [HfDownload]; the Utility tab's VAE import
-     * is the offline route.
-     */
-    private suspend fun downloadSdxlVaeFiles(onProgress: (name: String, detail: String) -> Unit) {
-        val vaeDir = File(filesDir, "vae_sdxl").apply { mkdirs() }
-        for (name in listOf("vae_decoder.bin", "vae_encoder.bin")) {
-            val cached = File(vaeDir, name)
-            if (cached.isFile && cached.length() > 0L) continue
-            onProgress(name, "")
-            val part = File(vaeDir, "$name.part")
-            var lastPct = -1
-            try {
-                HfDownload.fetch(
-                    this, "Mr-J-369/Fancy-AI/resolve/main/$name", part,
-                    onProgress = { done, total ->
-                        val pct = (done * 100 / total).toInt()
-                        if (pct != lastPct) {
-                            lastPct = pct
-                            onProgress(name, "$pct%")
-                        }
-                    },
-                    onRetry = { onProgress(name, "retrying ($it)") },
-                )
-            } catch (e: java.io.IOException) {
-                throw Converter.Failure(
-                    "SDXL VAE download failed: ${e.message}. Progress is kept; retry, or import " +
-                        "a VAE zip from the Utility tab.",
-                )
-            }
-            if (!part.renameTo(cached)) throw Converter.Failure("could not store $name")
-        }
-    }
+    private fun vaeStageName(step: SdxlVae.Step): String = getString(
+        when (step) {
+            SdxlVae.Step.DOWNLOAD -> R.string.stage_vae_download
+            SdxlVae.Step.ENCODER_WEIGHTS -> R.string.stage_vae_encoder_weights
+            SdxlVae.Step.ENCODER_COMPILE -> R.string.stage_vae_encoder_compile
+            SdxlVae.Step.DECODER_WEIGHTS -> R.string.stage_vae_decoder_weights
+            SdxlVae.Step.DECODER_COMPILE -> R.string.stage_vae_decoder_compile
+        },
+    )
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -254,6 +229,11 @@ class ConvertService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_DOWNLOAD_VAE) {
+            // A running conversion owns the service (and builds the VAE itself if it needs one).
+            if (conversion?.isCompleted == false) {
+                Log.i(TAG, "Ignoring VAE build; a job is already running")
+                return START_NOT_STICKY
+            }
             // ⚠ Not a conversion: no name or config left over from the previous one.
             convertName = ""
             config = ""
@@ -267,17 +247,35 @@ class ConvertService : Service() {
             startedAt = SystemClock.elapsedRealtime()
             logLines.clear()
             step = 0
-            steps = 1
+            steps = SdxlVae.BUILD_STEPS
             post(stage)
             conversion = scope.launch {
                 val wakeLock = getSystemService(PowerManager::class.java)
                     .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "npuforge:vae_download")
                     .apply { setReferenceCounted(false) }
+                var renewal: Job? = null
                 try {
                     wakeLock.acquire(WAKE_LOCK_LEASE.inWholeMilliseconds)
+                    // The build includes two compiles: renew the lease like a conversion does.
+                    renewal = launch {
+                        while (true) {
+                            delay(WAKE_LOCK_LEASE / 2)
+                            wakeLock.acquire(WAKE_LOCK_LEASE.inWholeMilliseconds)
+                        }
+                    }
                     withContext(Dispatchers.IO) {
-                        downloadSdxlVaeFiles { name, progress ->
-                            post(stage, "$name $progress".trim())
+                        // Its own workspace: a conversion's conversion-work is never shared.
+                        val work = File(noBackupFilesDir, "vae-work").apply { deleteRecursively(); mkdirs() }
+                        try {
+                            val diagnostic = ConversionReport(this@ConvertService, "SDXL VAE")
+                            report = diagnostic
+                            SdxlVae.ensure(
+                                this@ConvertService, work, diagnostic,
+                                onStep = { step++; post(vaeStageName(it)) },
+                                onDetail = { s, line -> logLine(vaeStageName(s), line) },
+                            )
+                        } finally {
+                            work.deleteRecursively()
                         }
                     }
                     _state.value = State.Idle
@@ -287,6 +285,7 @@ class ConvertService : Service() {
                 } catch (e: Exception) {
                     _state.value = State.Failed(e.message ?: e.javaClass.simpleName, logLines.joinToString("\n"))
                 } finally {
+                    renewal?.cancel()
                     wakeLock.release()
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
@@ -482,12 +481,16 @@ class ConvertService : Service() {
                         logLine(getString(R.string.stage_clip), it)
                     }
                     if (model.isSdxl) {
-                        downloadSdxlVaeFiles { name, progress ->
-                            post(getString(R.string.stage_vae_download), "$name $progress".trim())
-                        }
-                        val vaeDir = File(filesDir, "vae_sdxl")
-                        for (name in listOf("vae_decoder.bin", "vae_encoder.bin")) {
-                            File(vaeDir, name).copyTo(File(componentFiles, name), overwrite = true)
+                        // Built once on this phone for its own arch, then reused (SdxlVae).
+                        if (!SdxlVae.isReady(this@ConvertService)) steps += SdxlVae.BUILD_STEPS
+                        SdxlVae.ensure(
+                            this@ConvertService, work, diagnostic,
+                            onStep = { step++; post(vaeStageName(it)) },
+                            onDetail = { s, line -> logLine(vaeStageName(s), line) },
+                        )
+                        for (name in SdxlVae.FILES) {
+                            File(SdxlVae.dir(this@ConvertService), name)
+                                .copyTo(File(componentFiles, name), overwrite = true)
                         }
                     } else {
                         // Separate compiler processes and work directories keep the two VAE
