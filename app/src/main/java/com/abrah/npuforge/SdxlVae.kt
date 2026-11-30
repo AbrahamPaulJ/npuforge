@@ -58,8 +58,8 @@ object SdxlVae {
     fun markImported(context: Context) = stamp(context).writeText(IMPORTED)
 
     /**
-     * For the prompt: download size, and the build time. ⚠ BUILD_MINUTES is an estimate: the
-     * build has not been timed on a phone yet (two attempts on a busy S25 Ultra were killed).
+     * For the prompt: download size, and the build time. Measured on an idle S25 Ultra (v79,
+     * 2026-12-01): encoder 236 s at 3.2 GB peak RSS, decoder 658 s at 4.4 GB, plus the download.
      */
     const val SOURCE_MB = 335
     const val BUILD_MINUTES = 15

@@ -34,7 +34,10 @@ contexts **on the phone, once, for the phone's own arch**: it downloads the
 fp16-fix source (334.6 MB, SHA-256 pinned), writes packs through the
 `components_sdxl/vae_*` templates, compiles them, caches them in
 `filesDir/vae_sdxl` with a stamp (recipe, QAIRT version, SoC) and deletes the
-source. Up to 1.0.12 every SDXL export carried Mr.J's precompiled v75
+source. On an idle S25 Ultra (v79, phone shell with the app's own libraries
+and templates, 2026-12-01) the encoder compiled in 236 s at 3.2 GB peak RSS and
+the decoder in 658 s at 4.4 GB, giving 103 MB and 154 MB contexts; a decode
+with these contexts in Nightmare is not yet tested. Up to 1.0.12 every SDXL export carried Mr.J's precompiled v75
 contexts, which cannot load on v73 phones: the UNet ran and the decode failed
 with `Request feature arch with value 75 unsupported` (Nightmare #160, SM8735).
 A cache without a matching stamp, such as those downloaded contexts, is
