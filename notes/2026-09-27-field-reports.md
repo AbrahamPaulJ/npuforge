@@ -82,3 +82,14 @@ Released v1.0.4 (27 September) and v1.0.5 (28 September).
   (MNN) VAE, which is viable. Context metadata lists only I/O tensor types, so
   whether the 2.50 UNet computes in fp16 internally is still unknown.
 - **"Send me the APK" means the phone's Download folder**, not the PC's.
+
+## Requests from Nightmare users (moved from Nightmare's HANDOFF, 2026-10-18)
+
+- Wishlist (#6273): Anima LoRAs; custom Wan (import a Wan fine-tune); Wan Q5 GGUF (⚠ ggml-hexagon has no Q5
+  matmul, so Q5 would run on the CPU in Nightmare, `docs/VIDEO-GGML.md` §6 step 5).
+- Short standard names for conversions (#6279/#6281, a Chinese tester): `ModelName_QNN250` = a regular model;
+  `QNN3xy` = Swap, digits for the features (1 LoRA, 2 IP-Adapter, 3 ControlNet: `QNN300` none, `QNN310` LoRA,
+  `QNN3123` all three). Labels, not QNN versions; for bug reports across languages.
+- ⚠ **QNN 2.50 VAE gives grey dots** (#6297–6301, WAI Realism Illustrious, a regular conversion): 2.50 encoder
+  + 2.50 decoder leaves grey dots at the nostrils and eye corners; 2.50 encoder + the 2.28 decoder (unzipped from
+  a 2.28 build) mostly or entirely clears them. ⇒ the decoder's 2.50 conversion, worth an A/B in npuforge.

@@ -67,6 +67,53 @@ The 9-channel template is built and phone-verified
    channels 0–3 instead of rejecting it, with a parity test.
 5. Score a removal/erase fixture and a non-photoreal checkpoint.
 
+### 6. SD1.5 templates rebuilt under QAIRT 2.28 for v68–v73, with 512 × 768
+
+Decided by the user, 2026-10-10: true SD1.5 support from v68 to v73 is a 2.28
+template rebuild, chosen over a CPU (MNN) VAE. The CPU VAE was measured on the
+S25 (DreamShaper 8 VAE, MNN, 4 threads, fp16 arithmetic): decode ~3.4 s and
+encode ~1.8 s against the NPU's ~0.19 s / ~0.09 s, which roughly doubles a
+~3.5 s 512² 20-step render.
+
+Why 2.28: QAIRT 2.49 contexts declare an fp16 requirement that 2.28 contexts
+do not, and chips without fp16 (SM8735, 8s Gen 4) reject them at load
+(`Request feature fp16 enable with value 1 unsupported`). No compiler option
+removes it (Local Dream's 11-variant sweep, 2026-08-15). A 2.28 build matched
+2.49 quality once the activation encodings were pinned across the whole graph
+(`../LocalDream/docs/CONVERSION.md` §3.5c); 2.28 measured ~12% slower.
+
+Scope and traps:
+
+- **Selected per SoC, v68–v73 only.** Compilation runs on the phone and builds
+  for the phone's own arch, and 2.28 predates v81, so a 2.28 compiler cannot
+  convert on an 8 Elite Gen 5. v75 and newer keep the 2.50 templates. A 2.28
+  context built on an older phone still loads on newer chips under the
+  consuming app's newer runtime, as Local Dream's 2.28 SD1.5 builds do on v79.
+- **Every HTP context in the export**, not only the UNet: VAE contexts carry
+  the same SDK stamp.
+- **The VAE must become integer (w8a16, float32 I/O).** The current float16 VAE
+  fails on chips without fp16 under any compiler (SM8735's three failures on
+  27 September were the VAE encoder's float32→float16 node).
+- **512 × 768** (and 768 × 512) as a second authored graph: current graphs are
+  fixed at 512 × 512, and a resolution needs its own graph, compile-memory
+  measurement and quality evidence.
+- The inpaint and Swap (LoRA / ControlNet / IP-Adapter inputs) templates need
+  the same rebuild; none of their graph inputs has been tried under 2.28.
+- Prerequisites: the 2.28 SDK on the authoring host, and an SM8735 tester (none
+  in-house). Cheapest first evidence: a UNet-only 2.50 compile on an SM8735 and
+  a load test, which shows whether 2.50 still carries the fp16 requirement.
+
+### 7. SDXL Swap inpaint fills render blotchy
+
+Inpaint is in the SDXL Swap template but not offered: an Illustrious inpaint
+export rendered blotchy, photographic fills at strength 1.0 and 0.75, while the
+plain Swap export of the same checkpoint through the same backend was clean and
+the VAE round trip was clean (2026-10-05). First test, on a rented GPU host:
+Illustrious + the hosted difference (`AbrahamPJ/npuforge-sdxl-inpaint-diff`) in
+fp16 diffusers, same mask and seed. Clean there ⇒ the INT8 quantization or the
+template's calibration; blotchy there ⇒ the difference itself. It never ran:
+Kaggle blocks image generation and the PC has no GPU.
+
 ## Research proposals
 
 ### Checkpoint calibration coverage
@@ -91,41 +138,6 @@ pack data. It has not been validated. Semantic ranges, such as Sigmoid outputs,
 and lower-precision attention tensors require separate treatment. Details and
 the historical measurements are in
 [docs/CHECKPOINT-FAMILIES.md](docs/CHECKPOINT-FAMILIES.md).
-
-### Older QAIRT compatibility variant
-
-Historical QAIRT 2.49 SD1.5 experiments found a context FP16 requirement that
-was absent in a 2.28 build. The five-prompt comparison recorded mean
-`extreme_frac` 0.0197 for 2.28 versus 0.0193 for 2.49, with approximately 12%
-more latency. These measurements do not establish the behavior of the current
-2.50 runtime.
-
-**A current failure now needs it: SM8735 (8s Gen 4).** Three conversions on
-27 September failed at the SD1.5 VAE encoder compile: the chip is v73 without
-fp16 execution, and the float16 VAE graph's float32→float16 conversion node
-fails validation. Local Dream's August measurements on the same chip showed
-QAIRT 2.49 UNet contexts rejected for fp16 at load and 2.28 contexts running.
-Plan, cheapest evidence first:
-
-1. A diagnostic build that skips the VAE failure and compiles only the UNet on
-   an SM8735, then a load test in Nightmare Mobile. It shows whether the 2.50
-   UNet also carries the fp16 requirement.
-2. Integer (w8a16) SD1.5 VAE encoder/decoder templates with float32 I/O, so the
-   consuming apps need no change. Host authoring with calibration, compared
-   with the float VAE. Needed in either case. Alternative: a float32 VAE on the
-   CPU as MNN (HTP has no fp32 arithmetic), as Fancy-AI already ships
-   `vae_decoder.mnn`; no calibration, but seconds per decode and Nightmare's
-   backend must accept a QNN UNet with an MNN VAE.
-3. If step 1 shows the requirement: a QAIRT 2.28 context generator and model
-   libraries for chips without fp16, selected per SoC. Not 2.28 for all of
-   SD1.5: compilation runs on the phone and the HTP backend loads the device's
-   arch libraries, and 2.28 predates v81 (8 Elite Gen 5), so newer phones
-   would lose SD1.5. 2.28 also measured ~12% slower. It does not remove the
-   need for step 2: fp16 VAE arithmetic fails on these chips under any
-   compiler.
-
-Obtaining the 2.28 SDK and reaching an SM8735 tester are prerequisites; no
-SM8735 is available in-house.
 
 ### Workflow improvements
 

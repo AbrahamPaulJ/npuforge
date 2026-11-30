@@ -5,7 +5,22 @@ Android. Start with [README.md](README.md); build instructions are in
 [docs/BUILD.md](docs/BUILD.md), measured limits in [docs/LIMITS.md](docs/LIMITS.md),
 and the documentation index in [CLAUDE.md](CLAUDE.md).
 
-## Where things are - 8 October 2026
+## Where things are - 1 December 2026
+
+No code changed since v1.0.12. Three open threads were recorded after it, none started:
+
+- **SD1.5 on v68 to v73 without fp16 (SM8735 and similar):** decided 2026-10-10 to rebuild the SD1.5
+  templates under QAIRT 2.28 (integer VAE, every context, plus 512 x 768), not a CPU VAE.
+  [ROADMAP.md](ROADMAP.md) §6.
+- **SDXL Swap inpaint renders blotchy fills** (Illustrious, 2026-10-05), so inpaint stays unoffered. The
+  diffusers A/B that splits "quantization" from "the difference itself" needs a GPU host. ROADMAP §7.
+- **A 2.50 SDXL VAE decoder leaves grey dots** (Nightmare testers, a regular WAI Realism Illustrious
+  conversion); swapping in a 2.28 decoder mostly clears them. Which decoder the export carried is not
+  recorded (SDXL exports use downloaded precompiled VAE contexts). Field notes:
+  [notes/2026-09-27-field-reports.md](notes/2026-09-27-field-reports.md), last section, with the other
+  Nightmare user requests (short conversion names, Anima LoRAs, Wan).
+
+## Release state - 8 October 2026
 
 **v1.0.12 released 2026-10-08 as Latest** (`main` = `6d81200`, APK signed `90:1E:78:F6…6A:C2:6B`),
 together with Nightmare Mobile v1.6.109, which renders SDXL Swap ControlNet / IP-Adapter. The SDXL Swap
@@ -90,23 +105,11 @@ and Swap/template packages.
 
 ## One next step
 
-Wait for field or manual reports before promoting v1.0.8. The smallest useful
-release-candidate check is one known v-prediction checkpoint:
+Pick the next thread from the three above (plus the GitHub issues and Nightmare
+reports). The cheapest with no new hardware is the grey-dot VAE decoder A/B:
+the same SDXL latent through the 2.50 and 2.28 decoders.
 
-1. confirm metadata selects V-prediction, then override both choices once;
-2. inspect the resulting ZIPs (`V_PRED` present only in the V-prediction one);
-3. import the V-prediction package into Nightmare Mobile v1.6.075;
-4. confirm `BackendProcess` logs the marker and `--use_v_pred`, then render and
-   compare against an epsilon launch.
-
-Promotion, only after that evidence:
-
-```powershell
-gh release edit v1.0.8 --repo AbrahamPaulJ/npuforge --prerelease=false --latest
-```
-
-Do not rebuild or republish merely to change the GitHub release flag. The asset
-digest above is already verified against GitHub's uploaded digest.
+v1.0.8's promotion question is closed: later releases superseded it.
 
 ## Do not redo
 
