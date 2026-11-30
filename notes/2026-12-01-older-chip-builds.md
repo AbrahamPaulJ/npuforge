@@ -71,3 +71,109 @@ about 4.5 MB; the bundle compresses to 56 MB. Licences: box64 MIT, glibc LGPL,
 LLVM libc++/libunwind Apache 2.0 with LLVM exception, libstdc++/libgcc_s GPL with
 the runtime exception; redistribution of QAIRT's x86 `libQnnHtp.so` in an APK is
 a NOTICE question (the ARM HTP libs are already shipped).
+
+## Result: graph recorder and replayer (graphrec)
+
+Goal: compile npuforge's existing ARM template libs with the x86 backend, which
+cannot load them. Sources: `native/graphrec/` (not wired into the app).
+
+- `graphrec_record` (aarch64 Android) dlopens a model lib and calls
+  `QnnModel_composeGraphs` with a fake QNN interface. It records `graphCreate`,
+  `tensorCreateGraphTensor`/`tensorCreateContextTensor` (assigns ids and writes them
+  back), `backendValidateOpConfig` (returns success, kept as a per-node flag) and
+  `graphAddNode`, in call order, streaming static bytes to the file as they arrive.
+  Every other slot logs its name and returns NOT_SUPPORTED. Template libs read their
+  pack from `QNN_TPL_PACK` as usual.
+- `libgraphrec_replay_{x86,arm}.so` is itself a model lib. Given to the stock
+  `qnn-context-binary-generator --model`, its `QnnModel_composeGraphs` maps
+  `$GRAPHREC_FILE` and reissues the calls against the real backend. Backend
+  extensions, `htp_config.json` (vtcm_mb, O, dsp_arch, soc_model), device creation,
+  finalize and getBinary are therefore the generator's own; graph configs are matched
+  by graph name as in QnnModel. Names, dims, encodings and static data point into the
+  mapping; pages of large static tensors are dropped after creation.
+- Format `QGRREC01`: GRAPH, TENSOR (metadata, then static data 64-byte aligned), NODE
+  (params, inputs, outputs; a node tensor refers to its creation record when metadata
+  and data pointer match), END with counts. Tensor v1 and v2; encodings undefined,
+  scale-offset, axis-scale-offset, bw-scale-offset, bw-axis-scale-offset, block,
+  blockwise-expansion; string scalars.
+
+### Tiny two-conv graph (QAIRT 2.50, W8A16)
+
+Recorded on the phone from the ARM lib: 13 tensors, 2 nodes, 76,496 bytes, 0.26 s,
+3 MB. The file is byte-identical to the recording of the x86 build made on the PC.
+Replayed on the PC with the x86 generator for v73 / soc 43: **md5 identical to the
+direct x86 build** (`24fc441b`) and to a second direct build; dspArch 73, socModel
+43, vtcm 8; 0.39 s, 80 MB.
+
+### SD1.5 VAE decoder template (from the installed APK)
+
+Pack: the app's `libtplconv.so` with `assets/components_sd15/vae_decoder`, fed the
+fp16-fix SDXL VAE renamed to checkpoint keys (same architecture as the SD1.5 VAE; the
+phone was on mobile data, so no SD1.5 VAE was pushed). The weights are therefore not
+an SD1.5 VAE: a compile test, not an image. Pack 98,990,848 bytes, 2.4 s.
+
+Record: 435 tensors (all with undefined encoding, a float graph), 174 nodes,
+94.4 MB static, recording 99,109,456 bytes, 0.6 s, peak RSS 101 MB. Re-recording
+gives the same md5. No unexpected interface calls.
+
+On-device generator (dspArch 79, socModel 69), original lib + pack against replay,
+peak RSS 1,753 to 1,755 MB direct and 1,663 to 1,666 MB replay:
+
+| Run | Direct | Replay |
+|---|---|---|
+| 1 | 40.1 s, `cc58416f` (110,436,464 B) | 71.8 s, `cc58416f`: **identical** |
+| 2 | 75.5 s, `32ba92f0` (110,436,464 B) | 62.0 s, `6e06ad13` (110,436,464 B, 8,471,841 bytes differ) |
+| 3 | 65.6 s, `4427a073` (110,432,368 B); 43.0 s, `32ba92f0` | 47.0 s, `fc5d3f2c` (110,420,080 B) |
+
+The on-device compile of this graph is not deterministic: four direct compiles of
+the original lib gave three different files in two sizes. This is more than the
+about 2 bytes measured between UNet compiles. The replay matched a direct compile
+exactly once and otherwise varies the same way. Wall times varied 40 to 76 s for the
+same direct compile (phone in use).
+
+x86 generator under box64 on the phone, replay lib, same recording:
+
+| Config | Result |
+|---|---|
+| v73 / soc 43 | **dspArch 73, socModel 43, vtcm 8**; 110,055,552 B; 69.9 s, peak RSS 2,046 MB |
+| v79 / soc 69 | dspArch 79, socModel 69; 110,305,408 B (no on-device compile had this size); 101.7 s, 2,068 MB |
+
+MemAvailable stayed at 2.8 GB or more during every phone run.
+
+### UNet-scale check on the PC (x86 only)
+
+No 2.50 x86 UNet lib exists here, so the QAIRT 2.49 ControlNet-input SD1.5 UNet
+x86 lib (`qnn_control_unet_arcontrol_249`, 874.6 MB, embedded weights) was used.
+Record: 8,991 tensors (1,732 axis-scale-offset, 4,299 scale-offset, 2,960 undefined),
+3,634 nodes, 821 MB static, recording 866,468,192 bytes, 2.2 s, 854 MB peak.
+x86 generator, v73 / soc 43: replay 299.7 s, peak 3.90 GB; direct 250.5 s,
+5.87 GB; **both 880,832,000 bytes, md5 identical** (`4e160c93`), dspArch 73,
+socModel 43, one graph output.
+
+x86-64 trap found on the way: `QnnModel_composeGraphs` takes the interface struct by
+value, and x86-64 copies it onto the stack, so a lib built with an older
+`QnnInterface.h` (2.49: 72 slots, 2.50: 75) reads `debug` and the log arguments at its
+own offsets. With the recorder's 75-slot struct the 2.49 lib read `debug` as true and
+composed every activation as a graph output (3,634 outputs); the replay of that
+recording then failed in finalize ("graph requires estimated allocation of 8591105 KB,
+limit is 3670016 KB"). `GRAPHREC_IFACE_SLOTS=72` passes the lib's own size. AArch64
+passes a struct this large by reference, so ARM recordings are unaffected. The stock
+2.50 generator composed the 2.49 x86 VAE lib with one graph output (the VAE row in
+the box64 table above), so that measurement stands.
+
+### Not done, limits
+
+- SD1.5 UNet template on the phone: needs a 2 GB SD1.5 checkpoint pushed; the phone
+  was on mobile data (`wifi_on` 0) and has no SD1.5 checkpoint in shared storage.
+  The axis-scale-offset path is so far exercised only by the PC UNet check.
+- Not implemented: `graphCreateSubgraph` and all other slots (NOT_SUPPORTED, logged);
+  vector, float-block, mapped, microscaling and array-of encodings, memhandle tensors
+  and op config versions other than 1 stop the recorder with a message. Graph configs
+  seen at record time are counted, not stored (the recorder passes none). Context
+  tensors are implemented but untested.
+
+Consequence: the recording is an arch-neutral intermediate. A phone can record a
+template plus pack in under a second and compile it for another arch through box64
+and the x86 backend, without an x86 build of the model lib or of `tplconv`. Added
+size: `libgraphrec_replay_x86.so` 355 KB, `graphrec_record` 590 KB. Untested inside
+an app process.
