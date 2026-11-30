@@ -110,11 +110,21 @@ Scope and traps:
 Inpaint is in the SDXL Swap template but not offered: an Illustrious inpaint
 export rendered blotchy, photographic fills at strength 1.0 and 0.75, while the
 plain Swap export of the same checkpoint through the same backend was clean and
-the VAE round trip was clean (2026-10-05). First test, on a rented GPU host:
-Illustrious + the hosted difference (`AbrahamPJ/npuforge-sdxl-inpaint-diff`) in
-fp16 diffusers, same mask and seed. Clean there ⇒ the INT8 quantization or the
-template's calibration; blotchy there ⇒ the difference itself. It never ran:
-Kaggle blocks image generation and the PC has no GPU.
+the VAE round trip was clean (2026-10-05).
+
+**Cause found: the difference itself, not the phone** (RTX 4090, diffusers,
+2026-12-01; `notes/2026-12-01-gpu-quality.md`). Illustrious-XL v1.0 plus the
+hosted difference (`AbrahamPJ/npuforge-sdxl-inpaint-diff`, added in float32
+exactly as `tplconv --inpaint-diff` does, all 1680 keys matched) renders
+oversaturated orange/red/teal mosaic fills at strength 1.0 and smeared grey
+fills at 0.75, in fp16 and fp32 alike, over two images, four masks and two
+seeds. The official SDXL inpainting UNet and Illustrious's own 4-channel
+(latent-blend) inpainting are clean on the same inputs. So add-difference from
+the SDXL base inpaint model does not transfer to Illustrious-family
+checkpoints. Options, none chosen: keep 9-channel inpaint unoffered for SDXL
+and rely on Nightmare's 4-channel latent-blend inpaint; offer it only for
+checkpoints close to SDXL base (needs a test on such a checkpoint); or find an
+Illustrious-native inpaint source to take the difference from.
 
 ## Research proposals
 
