@@ -25,6 +25,26 @@ fallback. Native writers reject non-finite component weights and FP16 overflow.
   VAE internal floating arithmetic is FP16 despite float32 external tensors.
 - ZIP: existing seven flat filenames; no SDXL markers are added to SD1.5 output.
 
+## Extra sizes and 231-token prompts
+
+**Host and x86 simulator evidence only; no phone run yet.** A plain SD1.5 export
+can add UNet patches for 512x768, 768x512 and 231-token prompts
+([LIMITS.md](LIMITS.md#sd15-extra-sizes-and-231-token-prompts),
+[the measurements](../notes/2026-12-01-sd15-512x768-231tok.md)). The components
+do not change:
+
+- **CLIP** stays the 77-token graph. A 231-token prompt is three 77-token chunks
+  (BOS, up to 75 tokens, padding 49407), each encoded separately with the
+  model's clip skip and concatenated; unused chunks are zeros. The UNet's
+  `encoder_attention_mask` [1,231] is 1.0 over every position of a used chunk
+  and 0.0 elsewhere, the convention of Nightmare's SDXL `231_masked_v1` path.
+  The empty uncond prompt is one chunk, mask [1,0,0] by chunk.
+- **VAE** stays the 512 graphs. Nightmare decodes other sizes by tiling the 512
+  decoder (64-latent tiles, at least 16 overlap). In fp32 that tiling alone is
+  28 to 37 dB from a full-image decode at 512x768 and 768x512; a dedicated
+  decoder graph built the same way scored 73 to 76 dB on the simulator, but no
+  app can use one today, so none is shipped.
+
 ## Authoring and assets
 
 Generated artifacts remain ignored under `app/src/main/assets/components_sd15`:

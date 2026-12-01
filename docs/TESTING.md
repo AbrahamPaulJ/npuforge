@@ -32,6 +32,7 @@ Keep the environment outside source control.
 | Text-encoder LoRA    | `componentconv --lora` against `tools/te_lora_merge.py` byte for byte (F16/F32/BF16 CLIPs, every encoding, fused q/k/v), real SD1.5/SDXL key maps |
 | VAE recipe authoring | Source attribution and ambiguous mappings after half-precision rounding                                                                      |
 | Compiler allocator   | Pooled small objects, alignment, calloc/realloc, C++ allocation, cross-thread use, foreign pointers and crash reporting                      |
+| zstdpatch            | `apply(diff(a, b)) == b` on synthetic files and edge cases, frame header (content size, checksum), wrong base and bad patch rejected, zstd CLI interop; with the generated template assets present, each `template/res/*.zst` applied to the shipped lib gives the measured size and SHA-256 |
 
 The allocator tests use `LD_PRELOAD` in child processes. Their crash-report case
 deliberately aborts a child and checks that the original signal is preserved.

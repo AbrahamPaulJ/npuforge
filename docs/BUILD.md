@@ -82,7 +82,7 @@ the build host, so a different host gives a different zip.
 
 | Asset directory | Files to supply |
 | --- | --- |
-| `app/src/main/assets/template/` | SD1.5 `libqnn_model.so`; copy `recipe.bin` and `tpl_trim.pack` from the repository's `template/` directory |
+| `app/src/main/assets/template/` | SD1.5 `libqnn_model.so`; copy `recipe.bin` and `tpl_trim.pack` from the repository's `template/` directory. Optional `res/512x768.zst`, `res/768x512.zst`, `res/t231.zst`: graph variants as zstd patches of that exact lib (SHA-256 `cd9e13db…`; extra sizes and 231-token prompts, [LIMITS.md](LIMITS.md#sd15-extra-sizes-and-231-token-prompts)). Without them the app hides those choices |
 | `app/src/main/assets/template_sdxl/` | Matching SDXL `libqnn_model.so`, `recipe.bin`, `tpl_trim.pack` |
 | `app/src/main/assets/template_inpaint/` | SD1.5 9-channel inpaint `libqnn_model.so`, `recipe.bin`, `tpl_trim.pack` ([SD15-INPAINT.md](SD15-INPAINT.md)) |
 | `app/src/main/assets/template_swap/` | SD1.5 Swap v2 `libqnn_model.so`, `recipe.bin`, `tpl_trim.pack` ([SD15-LORA-CN-TEMPLATE.md](SD15-LORA-CN-TEMPLATE.md) §8); tracks `lora_targets.json` and `ip_targets.json` too |
@@ -147,8 +147,10 @@ From the repository root:
   not the debug APK: the debug build carries the debug-only DSP probe, its canary
   contexts and `app/src/debug/jniLibs` (Local Dream's CC BY-NC backend).
 
-The Gradle tasks that compile `tplconv`, `componentconv`, `libcompiler_heap` and
-`libulexec` use the NDK's clang wrappers for the host OS, so the build also runs on Windows.
+The Gradle tasks that compile `tplconv`, `componentconv`, `libcompiler_heap`,
+`libulexec` and `libzstdpatch` use the NDK's clang wrappers for the host OS, so the build also runs on Windows.
+`libzstdpatch.so` (`native/zstdpatch.c`) links the vendored zstd 1.5.7 single-file
+library in `native/zstd/` (BSD-3-Clause; pinned hashes in its README).
 
 Release signing reads `Keys/signing.properties` in the project root, or the file
 named by `NPUFORGE_SIGNING_PROPERTIES`. The `Keys/` directory is excluded from

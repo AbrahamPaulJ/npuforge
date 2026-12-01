@@ -151,6 +151,10 @@ object Converter {
      * render), `soc` (the chip the context was compiled on -- on-phone compiles target the device's
      * own arch), `target` (only in a build for an older chip, [OldChip]: the arch, QNN SoC model
      * and VTCM the contexts were compiled for) and `detail` (per kept feature, [featureDetail]).
+     * A plain SD1.5 export may also have `sizes` (`["512x768","768x512"]`: each a `<W>x<H>.patch`
+     * of unet.bin in the zip, [stageExtraSizes]) and `long_prompt` (`{"text_tokens":231,"chunk":77,
+     * "patch":"231_masked.patch","mask":"encoder_attention_mask"}`, [stageLongPromptPatch]); each
+     * key is absent when the export has no such patch, and `text_tokens` stays unet.bin's 77.
      *
      * ⚠⚠ `features` is the LAST key and nothing after it may quote a feature name: Nightmare's
      * backend (patch 020) looks for `"inp"` ANYWHERE after `"features"`. `detail` therefore comes
@@ -165,6 +169,10 @@ object Converter {
         producer: String,
         soc: String,
         target: OldChip.Target? = null,
+        /** Extra render sizes carried as `<W>x<H>.patch` ([stageExtraSizes]), e.g. `512x768`. */
+        sizes: List<String> = emptyList(),
+        /** A 77-token UNet that also carries the masked 231-token graph as a patch ([stageLongPromptPatch]). */
+        longPromptPatch: String? = null,
     ): String {
         val family = when (model) {
             CheckpointInfo.Model.SDXL, CheckpointInfo.Model.SDXL_SWAP -> "sdxl"
@@ -182,6 +190,13 @@ object Converter {
             "\"family\":\"$family\",\"kind\":\"$kind\"," +
             "\"prediction\":\"${if (prediction == CheckpointInfo.PredictionType.V_PREDICTION) "v" else "eps"}\"," +
             "\"text_tokens\":$textTokens,\"size\":${if (family == "sdxl") 1024 else 512},\"soc\":${q(soc)}," +
+            // Additive schema-2 keys, before `features` (see the warning above). `sizes`: the patch
+            // files beside unet.bin, named as Nightmare looks them up (`512x768.patch`).
+            (if (sizes.isNotEmpty()) "\"sizes\":[" + sizes.joinToString(",") { q(it) } + "]," else "") +
+            (longPromptPatch?.let {
+                "\"long_prompt\":{\"text_tokens\":$LONG_PROMPT_TOKENS,\"chunk\":77,\"patch\":${q(it)}," +
+                    "\"mask\":\"encoder_attention_mask\"},"
+            } ?: "") +
             (target?.let {
                 "\"target\":{\"id\":\"${it.id}\",\"dsp_arch\":\"v${it.arch}\",\"soc_model\":${it.socModel}," +
                     "\"vtcm_mb\":${it.vtcmMb}},"
@@ -328,6 +343,9 @@ object Converter {
     ): File {
         val tpl = File(work, "template").apply { mkdirs() }
         for (name in context.assets.list(templateDirectory).orEmpty()) {
+            // `res/` (a directory: the template's graph variants) is copied one file at a time,
+            // only for a variant this conversion builds ([variantLib]).
+            if (name == VARIANT_DIR) continue
             context.assets.open("$templateDirectory/$name").use { input ->
                 File(tpl, name).outputStream().use { input.copyTo(it) }
             }
@@ -389,7 +407,192 @@ object Converter {
         else -> Build.SOC_MODEL.lowercase()
     }
 
+    // ---- Graph variants of the plain SD1.5 template: other render sizes, 231-token prompts ----
+    // notes/2026-12-01-sd15-512x768-231tok.md. A variant is a different model lib for the SAME
+    // recipe and weight pack (no weight shape depends on H, W or the token count), shipped as a
+    // zstd patch of the template's libqnn_model.so and compiled on the phone from the pack the
+    // main UNet used. The resulting context travels in the export as a patch of unet.bin.
+
+    /** Where a template keeps its graph variants: `res/<variant>.zst`, zstd patches of `libqnn_model.so`. */
+    const val VARIANT_DIR = "res"
+    /** The extra SD1.5 render sizes an export can carry, W x H as Nightmare names their patches. */
+    val EXTRA_SIZES = listOf("512x768", "768x512")
+    /** The masked 231-token (3 x 77) SD1.5 UNet variant. */
+    const val LONG_PROMPT_VARIANT = "t231"
+    const val LONG_PROMPT_TOKENS = 231
+    /** The 231-token graph beside a 77-token unet.bin, as a patch of it. */
+    const val LONG_PROMPT_PATCH = "231_masked.patch"
+    private val SIZE_PATCH = Regex("""\d+x\d+\.patch""")
+
+    /** `512x768` -> `512x768.patch`, the name Nightmare's `Res.patchName` looks up. */
+    fun sizePatchName(size: String) = "$size.patch"
+
+    /** The variant names in a template's `res/` listing (`512x768.zst` -> `512x768`). */
+    fun variantsIn(names: Array<String>?): Set<String> =
+        names.orEmpty().filter { it.endsWith(".zst") && it.length > 4 }.map { it.removeSuffix(".zst") }.toSet()
+
+    /**
+     * The graph variants [model]'s template ships. Only the plain SD1.5 template has them, and only
+     * plain SD1.5 is offered them: Nightmare applies resolution patches to plain SD1.5 (and 9-channel
+     * inpaint) models, never to Swap (`ModelSpec.servesPatches`), and no inpaint variant exists.
+     */
+    fun templateVariants(context: Context, model: CheckpointInfo.Model): Set<String> =
+        if (model != CheckpointInfo.Model.SD15) emptySet()
+        else variantsIn(runCatching { context.assets.list("${model.templateDirectory}/$VARIANT_DIR") }.getOrNull())
+
+    /** What one conversion builds beside its 512x512 77-token UNet. */
+    data class Variants(val sizes: List<String> = emptyList(), val longPrompt: Boolean = false) {
+        /** One more UNet compile each. */
+        val count: Int get() = sizes.size + (if (longPrompt) 1 else 0)
+    }
+
+    /**
+     * The one rule for which variants a conversion builds, shared by the UI and the service:
+     * plain SD1.5 only; sizes the template does not ship are dropped; sizes come out in
+     * [EXTRA_SIZES] order, once each. Sizes and the long prompt are NOT combined into one graph:
+     * the size patches are 77-token graphs and the 231-token graph is 512x512 only (no
+     * `512x768_t231` variant is shipped or measured), so asking for both gives separate patches.
+     */
+    fun chooseVariants(
+        model: CheckpointInfo.Model,
+        sizes: Collection<String>,
+        longPrompt: Boolean,
+        available: Set<String>,
+    ): Variants =
+        if (model != CheckpointInfo.Model.SD15) Variants()
+        else Variants(
+            EXTRA_SIZES.filter { it in sizes && it in available },
+            longPrompt && LONG_PROMPT_VARIANT in available,
+        )
+
+    /** The `sizes` intent extra and saved UI state: `512x768,768x512`. */
+    fun parseSizes(text: String?): List<String> =
+        text?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+
+    /** The manifest's `sizes` and long-prompt patch, read off the export's extra entry names. */
+    fun variantEntries(entryNames: Collection<String>): Pair<List<String>, String?> =
+        entryNames.filter { SIZE_PATCH.matches(it) }.map { it.removeSuffix(".patch") } to
+            entryNames.firstOrNull { it == LONG_PROMPT_PATCH }
+
+    /** `libzstdpatch.so diff|apply <base> <in> <out>` (native/zstdpatch.c). */
+    private suspend fun zstdPatch(
+        context: Context, op: String, base: File, input: File, out: File, work: File, report: ConversionReport,
+        onLine: (String) -> Unit,
+    ) {
+        run(
+            listOf(File(context.applicationInfo.nativeLibraryDir, "libzstdpatch.so").absolutePath, op,
+                base.absolutePath, input.absolutePath, out.absolutePath),
+            emptyMap(), work, report, onLine,
+        )
+        if (!out.isFile || out.length() == 0L) throw Failure("zstdpatch $op produced no ${out.name}")
+    }
+
+    /**
+     * Rebuilds a variant's model lib from the template's own and its `res/<variant>.zst`; returns its
+     * file name inside `template/`. `768x512` changes only tensor dimensions (14 KB patch). ⚠ `512x768`
+     * is NOT the direct portrait graph, which the HTP compiler turns into a much less accurate program
+     * (27 vs 41 dB on the x86 simulator, v73 and v79): it is the 768x512 graph run on the transposed
+     * latent, with the 3x3 kernels transposed as the pack is read (`hw_swap.py`, 510 KB). `t231` adds
+     * the `encoder_attention_mask` input and the 128 masked cross-attention softmaxes (613 KB).
+     */
+    suspend fun variantLib(
+        context: Context, work: File, model: CheckpointInfo.Model, variant: String, report: ConversionReport,
+        onLine: (String) -> Unit = {},
+    ): String {
+        val tpl = File(work, "template")
+        val patch = File(tpl, "$VARIANT_DIR/$variant.zst").apply { parentFile?.mkdirs() }
+        context.assets.open("${model.templateDirectory}/$VARIANT_DIR/$variant.zst").use { input ->
+            patch.outputStream().use { input.copyTo(it) }
+        }
+        val name = "libqnn_model_$variant.so"
+        zstdPatch(context, "apply", File(tpl, "libqnn_model.so"), patch, File(tpl, name), work, report, onLine)
+        patch.delete()
+        return name
+    }
+
+    /**
+     * One variant UNet, kept as a patch of [unet]: its lib, the SAME weight pack compiled through it
+     * (one more UNet compile, at least as long as the main one), then `zstdpatch diff` (level 3;
+     * 3.3 to 7.3 MB). The variant context (about 885 MB) exists only until its patch is made.
+     */
+    private suspend fun stageVariant(
+        context: Context, pack: File, work: File, unet: File, model: CheckpointInfo.Model,
+        report: ConversionReport, variant: String, entryName: String, target: OldChip.Target?,
+        onLine: (String) -> Unit,
+    ): Pair<File, String> {
+        val lib = variantLib(context, work, model, variant, report, onLine)
+        val other = stageCompile(context, pack, work, model, report, component = "unet_$variant", target = target,
+            modelLib = lib, keepPack = true, onLine = onLine)
+        val patch = File(work, entryName)
+        try {
+            zstdPatch(context, "diff", unet, other, patch, work, report, onLine)
+            report.record("Variant $variant: context ${other.length()} B, $entryName ${patch.length()} B")
+        } finally {
+            other.delete()
+            File(File(work, "template"), lib).delete()
+        }
+        return patch to entryName
+    }
+
+    /**
+     * Extra render sizes for a plain SD1.5 export, as Local Dream / Nightmare resolution patches
+     * (`<W>x<H>.patch`, [sizePatchName]). Nightmare already lists every such file in a plain SD1.5
+     * model folder as a size and launches its backend with `--patch`; it decodes non-512 sizes with
+     * its tiled 512 VAE decoder.
+     */
+    suspend fun stageExtraSizes(
+        context: Context,
+        pack: File,
+        work: File,
+        unet: File,
+        model: CheckpointInfo.Model,
+        report: ConversionReport,
+        sizes: List<String>,
+        target: OldChip.Target? = null,
+        onSize: (String) -> Unit = {},
+        onLine: (String) -> Unit = {},
+    ): List<Pair<File, String>> = sizes.map { size ->
+        onSize(size)
+        stageVariant(context, pack, work, unet, model, report, size, sizePatchName(size), target, onLine)
+    }
+
+    /**
+     * Long prompts without breaking importers that know only 77 tokens: unet.bin stays the 77-token
+     * graph and the masked 231-token graph is stored as [LONG_PROMPT_PATCH]. Its inputs:
+     * `text_embedding` [1,231,768] (three 77-token CLIP chunks, unused chunks zero) and
+     * `encoder_attention_mask` [1,231] (1.0 over every position of a used chunk, 0.0 otherwise:
+     * Nightmare's SDXL `231_masked_v1` convention). 512x512 only. An importer applies the patch
+     * like a resolution patch when a prompt needs more than one chunk.
+     */
+    suspend fun stageLongPromptPatch(
+        context: Context,
+        pack: File,
+        work: File,
+        unet: File,
+        model: CheckpointInfo.Model,
+        report: ConversionReport,
+        target: OldChip.Target? = null,
+        onLine: (String) -> Unit = {},
+    ): Pair<File, String> =
+        stageVariant(context, pack, work, unet, model, report, LONG_PROMPT_VARIANT, LONG_PROMPT_PATCH, target, onLine)
+
     /** Stage 2: weight pack -> context binary. */
+    /**
+     * Free storage a compile with the storage-backed heap (libcompiler_heap.so) needs in its work
+     * directory. ⚠ Measured on the S25 Ultra, 2026-12-01 (notes/2026-12-01-phone-tests.md): the SDXL
+     * UNet peaked at 12.3 GiB of heap files and the SDXL VAE decoder at 6.9 GiB; the old checks
+     * asked only for ~1.3 GB, and the run passed because space had been freed first. Historical
+     * SD1.5 low-RAM UNet: ~4.6 GB. The SDXL encoder is not measured (the decoder's figure is used).
+     */
+    internal fun heapStorageNeed(isSdxl: Boolean, component: String): Long {
+        val gb = 1_000_000_000L
+        return when {
+            isSdxl && component.startsWith("unet") -> 14 * gb
+            isSdxl -> 8 * gb
+            else -> 5 * gb
+        }
+    }
+
     suspend fun stageCompile(
         context: Context,
         pack: File,
@@ -399,9 +602,15 @@ object Converter {
         component: String = "unet",
         tplDrop: String = "",
         target: OldChip.Target? = null,
+        /** A variant lib inside `template/` ([variantLib]); the template's own by default. */
+        modelLib: String = "libqnn_model.so",
+        /** The older-chip path frees the pack after recording; an extra size still needs it. */
+        keepPack: Boolean = false,
         onLine: (String) -> Unit = {},
     ): File {
-        if (target != null) return stageCompileForTarget(context, pack, work, report, component, tplDrop, target, onLine)
+        if (target != null) {
+            return stageCompileForTarget(context, pack, work, report, component, tplDrop, target, modelLib, keepPack, onLine)
+        }
         // ⚠⚠ THE DSP AND THE CPU NEED THE LIBRARIES IN DIFFERENT PLACES.
         //
         // Measured the hard way, one location at a time:
@@ -433,11 +642,22 @@ object Converter {
                 """"config_file_path":"${cfg.absolutePath}"}}"""
         )
 
+        val heap = model.isSdxl || (component.startsWith("unet") && isLowRam(context))
+        if (heap) {
+            val need = heapStorageNeed(model.isSdxl, component)
+            if (work.usableSpace < need) {
+                throw Failure(
+                    "Compiling the $component needs about ${need / 1_000_000_000} GB of free storage for " +
+                        "the compiler's temporary files; ${work.usableSpace / 1_000_000_000} GB is free. " +
+                        "Free some space and convert again.",
+                )
+            }
+        }
         try {
             run(
                 listOf(
                     exe.absolutePath,
-                    "--model", File(tpl, "libqnn_model.so").absolutePath,
+                    "--model", File(tpl, modelLib).absolutePath,
                     "--backend", File(libs, "libQnnHtp.so").absolutePath,
                     "--output_dir", outDir.absolutePath,
                     "--binary_file", component,
@@ -445,7 +665,9 @@ object Converter {
                     "--log_level", "info",
                 ),
                 buildMap {
-                    if (model.isSdxl || (component == "unet" && isLowRam(context))) {
+                    // `unet_<variant>` too: on the x86 host the extra sizes peaked higher than the
+                    // main UNet (7.1 and 7.6 GB RSS against 5.9 GB at 512x512; not yet phone-measured).
+                    if (heap) {
                         put("LD_PRELOAD", File(libs, "libcompiler_heap.so").absolutePath)
                         put("QNN_COMPILER_HEAP_DIR", work.absolutePath)
                     }
@@ -509,6 +731,8 @@ object Converter {
         component: String,
         tplDrop: String,
         target: OldChip.Target,
+        modelLib: String,
+        keepPack: Boolean,
         onLine: (String) -> Unit,
     ): File {
         val libs = File(context.applicationInfo.nativeLibraryDir)
@@ -530,7 +754,7 @@ object Converter {
         val recording = File(work, "$component.qgr")
         try {
             run(
-                OldChip.recordCommand(libs, File(tpl, "libqnn_model.so"), recording),
+                OldChip.recordCommand(libs, File(tpl, modelLib), recording),
                 buildMap {
                     // The template lib's own dependencies resolve as under the ARM generator.
                     put("LD_LIBRARY_PATH", "${libs.absolutePath}:/system/lib64")
@@ -540,8 +764,9 @@ object Converter {
                 work, report, onLine,
             )
             if (!recording.isFile || recording.length() == 0L) throw Failure("the recorder produced no $component.qgr")
-            // The recording holds the weights now; free the pack's storage before the compile.
-            pack.delete()
+            // The recording holds the weights now; free the pack's storage before the compile
+            // (unless an extra render size still has to be built from it).
+            if (!keepPack) pack.delete()
             run(
                 OldChip.generatorCommand(
                     libs, bundle,
@@ -628,6 +853,8 @@ object Converter {
         swapFeatures: Collection<String>? = null,
         predictionType: CheckpointInfo.PredictionType = CheckpointInfo.PredictionType.EPSILON,
         target: OldChip.Target? = null,
+        /** `<W>x<H>.patch` resolution patches and the long-prompt patch, entry name last. */
+        extraFiles: List<Pair<File, String>> = emptyList(),
         onFile: (String) -> Unit,
     ): String {
         // One zip, not seven loose files: it is what a generator's import
@@ -635,7 +862,8 @@ object Converter {
         // nobody's idea of a result. Entry names are flat basenames because
         // that is what importers key on.
         val files = listOf(unet to "unet.bin") +
-            model.components.map { File(components, it) to it }
+            model.components.map { File(components, it) to it } + extraFiles
+        val (sizes, longPromptPatch) = variantEntries(extraFiles.map { it.second })
         for ((file, entryName) in files) {
             if (!file.isFile || file.length() == 0L) {
                 throw Failure("missing converted component: $entryName")
@@ -724,7 +952,7 @@ object Converter {
                         mapOf(
                             SWAP_FEATURES_MARKER to manifestJson(
                                 model, swapFeatures.orEmpty(), swapTemplate.first, swapTemplate.second,
-                                predictionType, producer, Build.SOC_MODEL, target,
+                                predictionType, producer, Build.SOC_MODEL, target, sizes, longPromptPatch,
                             ),
                         )
                     }

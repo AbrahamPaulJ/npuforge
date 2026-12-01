@@ -88,6 +88,7 @@ android {
             useLegacyPackaging = true
             keepDebugSymbols += "**/libtplconv.so"
             keepDebugSymbols += "**/libcomponentconv.so"
+            keepDebugSymbols += "**/libzstdpatch.so"
             keepDebugSymbols += "**/libqnncontextgen.so"
             // ⚠⚠ And every QNN library. AGP strips native libs by default, which
             // silently ALTERS them: the packaged libQnnHtpV79Skel.so came out
@@ -132,6 +133,34 @@ abstract class CompileTplconv @Inject constructor(
     }
 }
 
+// zstd --patch-from for UNet graph variants (native/zstdpatch.c): C, with the vendored zstd 1.5.7
+// single-file library (native/zstd/, BSD-3-Clause; see NOTICE and native/zstd/README.md), linked in.
+// --gc-sections drops the parts zstdpatch does not call (dictionary builder, streaming API).
+abstract class CompileZstdpatch @Inject constructor(
+    private val process: ExecOperations,
+) : DefaultTask() {
+    @get:InputFile abstract val source: RegularFileProperty
+    @get:InputDirectory abstract val zstdDir: DirectoryProperty
+    @get:InputFile abstract val compiler: RegularFileProperty
+    @get:InputFile abstract val ndkRevision: RegularFileProperty
+    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun compile() {
+        val output = outputDirectory.get().file("arm64-v8a/libzstdpatch.so").asFile
+        output.parentFile.mkdirs()
+        process.exec {
+            commandLine(
+                compiler.get().asFile,
+                "-O2", "-std=gnu11", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
+                "-I", zstdDir.get().asFile,
+                "-Wl,-z,max-page-size=16384", "-Wl,-z,common-page-size=16384",
+                source.get().asFile, zstdDir.get().file("zstd.c").asFile, "-o", output,
+            )
+        }
+    }
+}
+
 val converterNdk = androidComponents.sdkComponents.ndkDirectory
 // The NDK's per-API clang wrappers live under a host-specific prebuilt dir, and
 // on Windows they are .cmd scripts. Linux resolves exactly as before.
@@ -167,6 +196,17 @@ val compileComponentconv = tasks.register<CompileTplconv>("compileComponentconv"
     outputDirectory.set(layout.buildDirectory.dir("generated/componentconv/jniLibs"))
 }
 
+val compileZstdpatch = tasks.register<CompileZstdpatch>("compileZstdpatch") {
+    group = "build"
+    description = "Build the on-device zstd patch tool for UNet graph variants."
+    source.set(rootProject.layout.projectDirectory.file("native/zstdpatch.c"))
+    zstdDir.set(rootProject.layout.projectDirectory.dir("native/zstd"))
+    ndkRevision.set(converterNdk.map { it.file("source.properties") })
+    compiler.set(converterNdk.map {
+        it.file(ndkClang("aarch64-linux-android31-clang"))
+    })
+    outputDirectory.set(layout.buildDirectory.dir("generated/zstdpatch/jniLibs"))
+}
 
 // Owns the allocator DSO preloaded only by the SDXL compiler subprocess.
 abstract class CompileCompilerHeap @Inject constructor(
@@ -259,6 +299,7 @@ androidComponents.onVariants { variant ->
     variant.sources.jniLibs?.addGeneratedSourceDirectory(compileUlexec, CompileUlexec::outputDirectory)
     variant.sources.jniLibs?.addGeneratedSourceDirectory(compileTplconv, CompileTplconv::outputDirectory)
     variant.sources.jniLibs?.addGeneratedSourceDirectory(compileComponentconv, CompileTplconv::outputDirectory)
+    variant.sources.jniLibs?.addGeneratedSourceDirectory(compileZstdpatch, CompileZstdpatch::outputDirectory)
     variant.sources.jniLibs?.addGeneratedSourceDirectory(compileCompilerHeap, CompileCompilerHeap::outputDirectory)
 }
 

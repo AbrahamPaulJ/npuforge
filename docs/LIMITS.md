@@ -19,7 +19,7 @@ QNN context contract. Device/runtime requirements apply in both apps.
 |-------------------------------|--------------------------------------------------------|-------------------------------------------------------------|
 | Input                         | Single-file `.safetensors`, supported LDM layout       | Single-file `.safetensors`, supported SDXL-base layout      |
 | Input weight dtypes           | F16/F32/BF16                                           | F16/F32/BF16                                                |
-| Image size                    | 512 × 512                                              | 1024 × 1024                                                 |
+| Image size                    | 512 × 512; optional 512 × 768 / 768 × 512 patches      | 1024 × 1024                                                 |
 | Checkpoint-owned components   | UNet, CLIP and embeddings, VAE encoder and decoder     | UNet, CLIP-L/CLIP-G and embeddings, VAE encoder and decoder |
 | Compiler target               | Phone's own arch; config v73 / soc43, 8 MB VTCM         | Phone's own arch; config v75 / soc57, 8 MB VTCM             |
 | Runtime                       | QAIRT 2.50.0.260828                                    | QAIRT 2.50.0.260828                                         |
@@ -103,6 +103,51 @@ export at `vae_encode`). Fancy-Ai inpaint support is unknown.
 Converting an ordinary 4-channel checkpoint into an inpainting model
 (add-difference) was measured but is not implemented. LoRA modules on
 `conv_in` do not fit the 9-channel weight and stop the conversion.
+
+### SD1.5 extra sizes and 231-token prompts
+
+**Status: host and simulator evidence only.** Nothing here has been compiled or
+rendered on a phone yet. Details and the measurements are in
+[notes/2026-12-01-sd15-512x768-231tok.md](../notes/2026-12-01-sd15-512x768-231tok.md).
+
+A plain SD1.5 conversion can carry, beside its 512 × 512, 77-token `unet.bin`:
+
+| Choice | Export entry | Manifest key | Export cost (host) | Simulator accuracy (v73) |
+|---|---|---|---|---|
+| 512 × 768 (portrait) | `512x768.patch` | `sizes` | 7.3 MB | 40.9 dB, same as 512 × 512 (40.5 dB) |
+| 768 × 512 (landscape) | `768x512.patch` | `sizes` | 4.2 MB | 40.9 dB |
+| 231-token prompts | `231_masked.patch` | `long_prompt` | 3.3 MB | matches the 77-token graph to 61 dB on short prompts |
+
+- **How:** each choice is a different model lib for the same recipe and weight
+  pack (`template/res/<variant>.zst`, a zstd patch of the template lib, 1.1 MB
+  in the APK in all). The phone rebuilds the lib with `libzstdpatch.so`,
+  compiles the same pack through it, and stores the result as a zstd patch of
+  `unet.bin` (`zstdpatch diff`, level 3, content size and checksum in the
+  frame). Each choice is **one more UNet compile** after the main one.
+- **Cost on the phone: not measured.** On the rented x86 host the 512 × 768 and
+  768 × 512 compiles took 228 s and 456 s against 108 s for 512 × 512 (with
+  other jobs sharing the host, so upper bounds) and peaked at 7.6 and 7.1 GB
+  RSS against 5.9 GB. Each also needs about 0.9 GB of extra storage while its
+  context exists, until its patch is made. Phones under 10 GiB use the
+  storage-backed allocator for these compiles as for the main UNet.
+- **512 × 768 is the transposed landscape graph.** The direct portrait graph
+  compiled to a program 13 dB less accurate on the simulator (27.2 dB, v73 and
+  v79); the shipped variant runs the 768 × 512 graph on the transposed latent
+  with transposed 3 × 3 kernels, which scores like 512 × 512. Whether the phone
+  compiler shows the same portrait problem is unknown.
+- **Only plain SD1.5.** Not for inpaint, Swap or SDXL: Nightmare applies
+  resolution patches to plain SD1.5 models only, and no other template has
+  variants. Sizes and 231-token prompts are not combined: the size patches are
+  77-token graphs and the 231-token graph is 512 × 512 only.
+- **Nightmare Mobile:** it lists each `<W>x<H>.patch` in a plain SD1.5 folder as
+  a size and decodes non-512 sizes with its tiled 512 VAE decoder (inferred
+  from its source; a render at 512 × 768 is not yet tested). Tiling alone puts
+  the decode 28 to 37 dB from a full-image decode in fp32, though no seam was
+  visible. 231-token prompts need new Nightmare code (chunked CLIP, the
+  `encoder_attention_mask` input bound by name); no app reads
+  `231_masked.patch` yet.
+- **Other chips:** only v73 (and v79 for 512 × 768) were compiled on the host.
+  Builds for older chips accept the choices, untested.
 
 ## LoRA behavior
 

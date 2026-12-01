@@ -33,6 +33,14 @@
     <string name="stage_weights">正在准备模型权重…</string>
     <string name="stage_compile">正在为手机 NPU 编译模型…</string>
     <string name="stage_compile_target">正在为 %1$s 编译模型…</string>
+    <string name="stage_compile_size">正在编译 %1$s 尺寸的模型…</string>
+    <string name="stage_compile_long_prompt">正在编译 231 token 长提示词模型…</string>
+    <string name="extra_sizes_label">额外尺寸与长提示词</string>
+    <string name="long_prompt_chip">231 token 提示词</string>
+    <string name="extra_sizes_note">每个选项都会在主模型之后再编译一个模型，耗时与主模型相当或更长，并让导出文件增加 3 到 8 MB。Nightmare Mobile 可直接使用额外尺寸；231 token 提示词需要生成应用支持，Nightmare Mobile 目前尚不支持。</string>
+    <plurals name="extra_sizes_cost">
+        <item quantity="other">额外模型 %1$d 个，每个都在主模型之后编译：耗时与主模型相当或更长，内存占用最多比主模型高约 30%%（在电脑上测得，尚未在手机上测量），编译期间需要约 1 GB 可用存储空间，并在导出文件中占 3 到 8 MB。</item>
+    </plurals>
     <string name="stage_assemble">正在保存转换后的模型…</string>
     <string name="keep_open">应用开启时屏幕将保持常亮。切换到其他应用时转换仍会在后台继续。</string>
     <string name="unrestricted_background">允许后台无限制运行</string>

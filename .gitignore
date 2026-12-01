@@ -35,6 +35,9 @@ qnn-*
 # Generated from QAIRT converter output; regenerate per docs/BUILD.md
 app/src/main/assets/components_sdxl/
 app/src/main/assets/components_sd15/
+# SD1.5 template graph variants: zstd patches of the generated libqnn_model.so
+# (notes/2026-12-01-sd15-512x768-231tok.md); same provenance as the lib, not tracked
+app/src/main/assets/template/res/
 libqnn_model.so
 lib_arm/
 lib_tpl/

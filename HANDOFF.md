@@ -154,6 +154,7 @@ into this repository.
 | Swap-v3 native packing | `native/tplconv.cpp`, `tools/tpl_apply.py`, `tools/tpl_features.py` |
 | Prediction regression tests | `app/src/test/java/com/abrah/npuforge/PredictionTypeTest.kt` |
 | Swap-v3 native regression tests | `tests/test_input_channel_prefix.py` |
+| SD1.5 extra sizes / 231-token patches (host and simulator only) | `Converter.chooseVariants`, `stageExtraSizes`, `stageLongPromptPatch`; `native/zstdpatch.c` + `native/zstd/`; tests `VariantsTest.kt`, `tests/test_zstdpatch.py`; [notes](notes/2026-12-01-sd15-512x768-231tok.md) |
 
 ## Existing limits that remain
 

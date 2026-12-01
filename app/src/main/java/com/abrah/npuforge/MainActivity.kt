@@ -294,6 +294,15 @@ private fun ConvertScreen() {
         "inp" in sdxlSwapKept
     // SD1.5 only; kept across checkpoints. 2 is the long-standing default.
     var clipSkip by rememberSaveable { mutableStateOf(2) }
+    // Plain SD1.5 only, when the template ships the variants: extra render sizes and the 231-token
+    // long-prompt graph, each one more UNet compile ([Converter.chooseVariants]). Kept across checkpoints.
+    val templateVariants = remember { Converter.templateVariants(context, CheckpointInfo.Model.SD15) }
+    var extraSizesText by rememberSaveable { mutableStateOf("") }
+    var longPrompt by rememberSaveable { mutableStateOf(false) }
+    val chosenVariants = Converter.chooseVariants(
+        CheckpointInfo.Model.SD15, Converter.parseSizes(extraSizesText), longPrompt, templateVariants,
+    )
+    val extraSizes = chosenVariants.sizes
     // Build for an older chip (OldChip): offered only when this phone is newer than a target and
     // the APK carries the recorder and launcher. Kept across checkpoints; SDXL hides v69.
     val buildTargets = remember { OldChip.offered(context) }
@@ -853,6 +862,42 @@ private fun ConvertScreen() {
                         }
                     }
 
+                    val plainSd15 = report?.model == CheckpointInfo.Model.SD15 && !asInpaint && !asSwap
+                    if (plainSd15 && report?.convertible == true && templateVariants.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(stringResource(R.string.extra_sizes_label), style = MaterialTheme.typography.labelMedium)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (size in Converter.EXTRA_SIZES.filter { it in templateVariants }) {
+                                    FilterChip(
+                                        selected = size in extraSizes,
+                                        onClick = {
+                                            extraSizesText = (if (size in extraSizes) extraSizes - size else extraSizes + size)
+                                                .joinToString(",")
+                                        },
+                                        label = { Text(size.replace("x", " x ")) },
+                                    )
+                                }
+                                if (Converter.LONG_PROMPT_VARIANT in templateVariants) {
+                                    FilterChip(
+                                        selected = chosenVariants.longPrompt, onClick = { longPrompt = !longPrompt },
+                                        label = { Text(stringResource(R.string.long_prompt_chip)) },
+                                    )
+                                }
+                            }
+                            Text(
+                                stringResource(R.string.extra_sizes_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            // What the choice costs: each is one more UNet compile (host evidence only so far).
+                            if (chosenVariants.count > 0) Text(
+                                pluralStringResource(R.plurals.extra_sizes_cost, chosenVariants.count, chosenVariants.count),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
                     if (report?.convertible == true && buildChoices.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(stringResource(R.string.build_for_label), style = MaterialTheme.typography.labelMedium)
@@ -913,6 +958,9 @@ private fun ConvertScreen() {
                                 else -> null
                             },
                             predictionType = predictionType.takeIf { predictionTypeOverridden }, target = buildTarget,
+                            // The service applies the same rule again (adb can start it directly).
+                            sizes = if (model == CheckpointInfo.Model.SD15) chosenVariants.sizes else emptyList(),
+                            longPrompt = model == CheckpointInfo.Model.SD15 && chosenVariants.longPrompt,
                         )
                     }
 

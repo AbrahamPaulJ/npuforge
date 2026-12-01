@@ -90,6 +90,13 @@ class ConvertService : Service() {
          * arch. A plain string so `adb shell am --es` can drive it.
          */
         const val EXTRA_TARGET = "htp_target"
+        /**
+         * Plain SD1.5 only: extra render sizes to carry as resolution patches, comma-separated
+         * (`512x768,768x512`, [Converter.EXTRA_SIZES]). A plain string for `adb shell am --es`.
+         */
+        const val EXTRA_SIZES = "sizes"
+        /** Plain SD1.5 only: also carry the masked 231-token UNet ([Converter.LONG_PROMPT_PATCH]). */
+        const val EXTRA_LONG_PROMPT = "long_prompt"
 
         private val _state = MutableStateFlow<State>(State.Idle)
         val state: StateFlow<State> = _state.asStateFlow()
@@ -111,6 +118,8 @@ class ConvertService : Service() {
             swapFeatures: Collection<String>? = null,
             predictionType: CheckpointInfo.PredictionType? = null,
             target: OldChip.Target? = null,
+            sizes: List<String> = emptyList(),
+            longPrompt: Boolean = false,
         ) {
             val i = Intent(context, ConvertService::class.java)
                 .putExtra(EXTRA_URI, uri)
@@ -127,6 +136,8 @@ class ConvertService : Service() {
             if (swapFeatures != null) i.putExtra(EXTRA_SWAP_FEATURES, swapFeatures.joinToString(","))
             if (predictionType != null) i.putExtra(EXTRA_PREDICTION_TYPE, predictionType.name)
             if (target != null) i.putExtra(EXTRA_TARGET, target.id)
+            if (sizes.isNotEmpty()) i.putExtra(EXTRA_SIZES, sizes.joinToString(","))
+            if (longPrompt) i.putExtra(EXTRA_LONG_PROMPT, true)
             context.startForegroundService(i)
         }
 
@@ -345,6 +356,15 @@ class ConvertService : Service() {
         val targetId = intent?.getStringExtra(EXTRA_TARGET)?.takeIf { it.isNotBlank() }
         val target = OldChip.Target.fromId(targetId)
         val templateDir = model.templateDirectory
+        // Graph variants (plain SD1.5 only): anything asked for that the template lacks is dropped.
+        val variants = Converter.chooseVariants(
+            model,
+            Converter.parseSizes(intent?.getStringExtra(EXTRA_SIZES)),
+            intent?.getBooleanExtra(EXTRA_LONG_PROMPT, false) == true,
+            Converter.templateVariants(this, model),
+        )
+        val extraSizes = variants.sizes
+        val longPrompt = variants.longPrompt
         val loraSpecs: List<Pair<Uri, Float>> =
             (intent?.getStringArrayExtra(EXTRA_LORAS) ?: emptyArray()).mapNotNull { spec ->
                 val bar = spec.lastIndexOf('|')
@@ -426,7 +446,9 @@ class ConvertService : Service() {
                     diagnostic.record("Conversion workspace: ${work.absolutePath}")
                     steps = (if (model.isSdxl) 6 else 10) + loraSpecs.size +
                         (if (inpaintDiff || swapInpaint) 1 else 0) +
-                        (if (target != null && !OldChip.isReady(this@ConvertService)) 1 else 0)
+                        (if (target != null && !OldChip.isReady(this@ConvertService)) 1 else 0) +
+                        variants.count
+                    diagnostic.record("Extra sizes=${extraSizes.joinToString(",").ifEmpty { "none" }} longPrompt=$longPrompt")
                     step = 0
 
                     step++
@@ -607,8 +629,30 @@ class ConvertService : Service() {
                     post(compileStage)
                     val unet = Converter.stageCompile(
                         this@ConvertService, pack, work, model, diagnostic, tplDrop = swapDrop, target = target,
+                        keepPack = variants.count > 0,
                     ) {
                         logLine(compileStage, it)
+                    }
+                    // Extra sizes and long prompts: the same pack through each variant lib, kept as
+                    // patches of unet.bin (3.3 to 7.3 MB each). Each is one more UNet compile.
+                    val extraFiles = mutableListOf<Pair<File, String>>()
+                    for (size in extraSizes) {
+                        step++
+                        val stage = getString(R.string.stage_compile_size, size.replace("x", " x "))
+                        post(stage)
+                        extraFiles += Converter.stageExtraSizes(
+                            this@ConvertService, pack, work, unet, model, diagnostic, listOf(size), target = target,
+                        ) { logLine(stage, it) }
+                        diagnostic.snapshot()
+                    }
+                    if (longPrompt) {
+                        step++
+                        val stage = getString(R.string.stage_compile_long_prompt)
+                        post(stage)
+                        extraFiles += Converter.stageLongPromptPatch(
+                            this@ConvertService, pack, work, unet, model, diagnostic, target,
+                        ) { logLine(stage, it) }
+                        diagnostic.snapshot()
                     }
                     pack.delete()
 
@@ -618,7 +662,7 @@ class ConvertService : Service() {
                     val exportName = target?.let { t -> if (name.endsWith("_${t.id}")) name else "${name}_${t.id}" } ?: name
                     val where = Converter.assemble(
                         this@ConvertService, unet, exportName, model, componentFiles, swapFeatures = swapKept,
-                        predictionType = predictionType, target = target,
+                        predictionType = predictionType, target = target, extraFiles = extraFiles,
                     ) { f ->
                         post(getString(R.string.stage_assemble), f)
                     }

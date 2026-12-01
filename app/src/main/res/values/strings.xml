@@ -34,6 +34,15 @@
     <string name="lora_note">LoRAs are merged into the UNet and the text encoders during conversion. Each combination needs its own conversion.</string>
     <string name="stage_weights">Preparing model weights…</string>
     <string name="stage_compile">Building the model for your phone…</string>
+    <string name="stage_compile_size">Building the %1$s model…</string>
+    <string name="stage_compile_long_prompt">Building the 231-token prompt model…</string>
+    <string name="extra_sizes_label">Extra sizes and long prompts</string>
+    <string name="long_prompt_chip">231-token prompts</string>
+    <string name="extra_sizes_note">Each choice builds one more model after the main one, taking about as long again or longer, and adds 3 to 8 MB to the export. Nightmare Mobile offers the extra sizes as they are; 231-token prompts need support in the generating app, which Nightmare Mobile does not have yet.</string>
+    <plurals name="extra_sizes_cost">
+        <item quantity="one">%1$d extra model, built after the main one: about as long again or longer, up to about 30%% more memory than the main build (measured on a PC, not yet on a phone), about 1 GB of free storage while it builds and 3 to 8 MB in the export.</item>
+        <item quantity="other">%1$d extra models, each built after the main one: each about as long again or longer, up to about 30%% more memory than the main build (measured on a PC, not yet on a phone), about 1 GB of free storage while it builds and 3 to 8 MB in the export.</item>
+    </plurals>
     <string name="stage_compile_target">Building the model for %1$s…</string>
     <string name="stage_assemble">Saving the converted model…</string>
     <string name="keep_open">The screen stays on while the app is open. Conversion continues if you switch apps.</string>
