@@ -34,6 +34,7 @@
     <string name="lora_note">LoRAs are merged into the UNet and the text encoders during conversion. Each combination needs its own conversion.</string>
     <string name="stage_weights">Preparing model weights…</string>
     <string name="stage_compile">Building the model for your phone…</string>
+    <string name="stage_compile_target">Building the model for %1$s…</string>
     <string name="stage_assemble">Saving the converted model…</string>
     <string name="keep_open">The screen stays on while the app is open. Conversion continues if you switch apps.</string>
     <string name="unrestricted_background">Allow conversion in the background</string>

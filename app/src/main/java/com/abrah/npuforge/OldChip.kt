@@ -80,8 +80,10 @@ object OldChip {
 
     /**
      * SDXL needs v73 or newer, as on the phone itself (8 Gen 1 is refused). ⚠ Also gated on
-     * [SDXL_MEASURED]: the SDXL UNet under box64 has no measurement yet, and the storage-backed
-     * allocator that keeps native SDXL compiles within phone RAM does not apply there.
+     * [SDXL_MEASURED]: the storage-backed allocator that keeps native SDXL compiles within phone
+     * RAM does not apply under box64, and the SDXL Swap UNet for v75 there was still compiling
+     * after 27 min at 6.6 GB resident plus ~2.9 GB swap on a 12 GB S25 Ultra, which then hung
+     * (2026-12-01, notes/2026-12-01-oldchip-e2e.md). Keep it false unless a phone finishes one.
      */
     fun allowsSdxl(target: Target): Boolean = SDXL_MEASURED && target.arch >= 73
     private const val SDXL_MEASURED = false
@@ -118,6 +120,17 @@ object OldChip {
     fun isReady(context: Context): Boolean =
         stamp(context).takeIf { it.isFile }?.readText()?.trim() == BUNDLE_SHA256 &&
             REQUIRED.all { File(dir(context), it).isFile }
+
+    /**
+     * Files box64 must see as executable. ⚠ ZipInputStream keeps no permission bits, so an
+     * unpacked generator is mode 600 and box64 refuses it ("is not an executable file"): every
+     * "Build for" failed 4 s in on the first in-app run (2026-12-01, notes/2026-12-01-oldchip-e2e.md).
+     */
+    private val EXECUTABLES = listOf("box64", "xbin/qnn-context-binary-generator")
+
+    /** Sets the owner execute bit on [EXECUTABLES] under [root]; false if any could not be set. */
+    internal fun markExecutable(root: File): Boolean =
+        EXECUTABLES.map { File(root, it) }.all { it.isFile && (it.canExecute() || it.setExecutable(true, true)) }
 
     private val REQUIRED = listOf(
         "alib/ld-linux-aarch64.so.1", "box64", "xbin/qnn-context-binary-generator",
@@ -252,6 +265,7 @@ object OldChip {
                     out.outputStream().use { z.copyTo(it, 1 shl 20) }
                 }
             }
+            if (!markExecutable(staging)) throw Converter.Failure("could not mark the older-chip tools executable")
             File(staging, "bundle.txt").writeText(BUNDLE_SHA256)
             val target = dir(context)
             target.deleteRecursively()

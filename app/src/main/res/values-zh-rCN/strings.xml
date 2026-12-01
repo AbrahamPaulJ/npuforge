@@ -32,6 +32,7 @@
     <string name="lora_note">LoRA 在转换时合并到 UNet 和文本编码器中，每种组合都需要单独转换。</string>
     <string name="stage_weights">正在准备模型权重…</string>
     <string name="stage_compile">正在为手机 NPU 编译模型…</string>
+    <string name="stage_compile_target">正在为 %1$s 编译模型…</string>
     <string name="stage_assemble">正在保存转换后的模型…</string>
     <string name="keep_open">应用开启时屏幕将保持常亮。切换到其他应用时转换仍会在后台继续。</string>
     <string name="unrestricted_background">允许后台无限制运行</string>

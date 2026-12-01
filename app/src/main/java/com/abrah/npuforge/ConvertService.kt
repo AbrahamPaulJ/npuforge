@@ -597,11 +597,13 @@ class ConvertService : Service() {
                     diagnostic.snapshot()
 
                     step++
-                    post(getString(R.string.stage_compile))
+                    val compileStage = if (target == null) getString(R.string.stage_compile)
+                    else getString(R.string.stage_compile_target, targetLabel(target))
+                    post(compileStage)
                     val unet = Converter.stageCompile(
                         this@ConvertService, pack, work, model, diagnostic, tplDrop = swapDrop, target = target,
                     ) {
-                        logLine(getString(R.string.stage_compile), it)
+                        logLine(compileStage, it)
                     }
                     pack.delete()
 

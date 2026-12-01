@@ -250,9 +250,9 @@ of adapter effect and broader adapter coverage remain outstanding.
 A phone with a newer HTP than the target can build an export for an older
 chip: *Build for* on the Convert tab, shown only when the phone is newer than
 at least one target. Targets: v75 (8 Gen 3, SoC model 57), v73 (8 Gen 2, 43)
-and v69 (8 Gen 1, 36), each with 8 MB VTCM. For now these are offered for
-SD1.5 models only: SDXL under box64 has no memory measurement yet
-(`OldChip.SDXL_MEASURED`), and v69 will never take SDXL. An export built for
+and v69 (8 Gen 1, 36), each with 8 MB VTCM. They are offered for SD1.5
+models only: the SDXL UNet under box64 outgrew a 12 GB phone (below;
+`OldChip.SDXL_MEASURED` stays false), and v69 will never take SDXL. An export built for
 a target runs on that chip and newer ones; its name ends in the target
 (`_v73`) and `swap_features.json` carries
 `"target":{"id","dsp_arch","soc_model","vtcm_mb"}` before `detail`.
@@ -299,10 +299,24 @@ Limits:
   0xc26, with 2 MB and 8 MB VTCM alike), the same failure as SM8735 below.
   Every export compiles an FP16 VAE, so the target is defined but not offered.
   Whether the 8s Gen 3 can run SD1.5 at all is unreported.
-- Not yet run in the app itself: a UNet (the phone's native SD1.5 compile
-  peaks near 4.8 GB; emulation added about 0.3 to 0.5 GB on the VAE), any
-  SDXL graph, a full export, or loading an exported context on a v73/v69
-  phone. No exported model from this path has been rendered.
+- **Full SD1.5 export, measured in the app** (S25 Ultra, DreamShaper 8,
+  2026-12-01, [notes/2026-12-01-oldchip-e2e.md](../notes/2026-12-01-oldchip-e2e.md)):
+  *Build for v73* took 203.6 s against 176.6 s for the phone's own export,
+  UNet compile 107.4 s at 4.13 GB peak (own: 87.8 s, 3.73 GB), lowest
+  MemAvailable 2.32 GiB. All three contexts report dspArch 73 / socModel 43.
+  Rendered in Nightmare Mobile 1.6.359 on the v79 phone, the v73 export gave
+  images bit-identical to the phone's own export for two prompts, at the
+  same speed. Not measured: a real v73 or v69 phone.
+- That run needed one fix first: the bundle unpacked without execute bits and
+  box64 refused the generator, so every target failed 4 s in. The app now
+  sets them on install and before each compile (`OldChip.markExecutable`).
+- **SDXL is not viable on a 12 GB phone.** The SDXL Swap UNet for v75, run
+  from a shell: pack 123 s, recording 16.8 s, then the x86 compile was still
+  in graph optimization after 27 min at 6.63 GB resident peak plus 2.1 to
+  2.9 GB swapped, and the phone hung until forced off (the shell process had
+  `oom_score_adj -1000`, so nothing could kill it). No context was written.
+  A PC or rented x86 host runs the same generator; a 16 GB phone is a
+  projection, untested.
 - The storage-backed compiler allocator is a bionic preload and does not
   apply under box64, so low-RAM phones (under 10 GiB) are not offered
   targets.

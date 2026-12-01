@@ -115,6 +115,23 @@ class OldChipTest {
     }
 
     @Test
+    fun unpackedToolsAreMadeExecutable() {
+        // ZipInputStream drops mode bits; box64 then refuses the generator (2026-12-01 phone run).
+        val root = kotlin.io.path.createTempDirectory("oldchip").toFile()
+        try {
+            assertFalse("a bundle without the generator is not usable", OldChip.markExecutable(root))
+            val files = listOf(File(root, "box64"), File(root, "xbin/qnn-context-binary-generator"))
+            files.forEach { it.parentFile!!.mkdirs(); it.writeText("x"); it.setExecutable(false, false) }
+            // The execute bit is only observable on a POSIX file system (not a Windows host).
+            org.junit.Assume.assumeTrue(files.none { it.canExecute() })
+            assertTrue(OldChip.markExecutable(root))
+            assertTrue(files.all { it.canExecute() })
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun generatorRunsThroughUlexecAndTheBundlesLoader() {
         val cmd = OldChip.generatorCommand(File("/lib"), File("/b"), listOf("--model", "m"))
         assertEquals(

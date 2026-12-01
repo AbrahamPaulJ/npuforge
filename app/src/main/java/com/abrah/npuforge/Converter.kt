@@ -513,6 +513,8 @@ object Converter {
         val libs = File(context.applicationInfo.nativeLibraryDir)
         val bundle = OldChip.dir(context)
         if (!OldChip.isReady(context)) throw Failure("the older-chip tools are not installed")
+        // Repairs a bundle unpacked without execute bits (OldChip.EXECUTABLES).
+        if (!OldChip.markExecutable(bundle)) throw Failure("could not mark the older-chip tools executable")
         val tpl = File(work, "template")
         val outDir = File(work, "out").apply { mkdirs() }
         val cfg = File(work, "htp_config_${target.id}.json")

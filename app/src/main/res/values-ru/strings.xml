@@ -38,6 +38,7 @@
     <string name="lora_note">LoRA объединяются с UNet и текстовыми энкодерами при конвертации. Для каждой комбинации нужна отдельная конвертация.</string>
     <string name="stage_weights">Подготовка весов модели…</string>
     <string name="stage_compile">Компиляция модели для NPU вашего телефона…</string>
+    <string name="stage_compile_target">Компиляция модели для %1$s…</string>
     <string name="stage_assemble">Сохранение готовой модели…</string>
     <string name="keep_open">Экран остается включенным, пока приложение открыто. Конвертация продолжится, если вы переключитесь на другое приложение.</string>
     <string name="unrestricted_background">Разрешить работу в фоновом режиме</string>
