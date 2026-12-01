@@ -147,4 +147,22 @@
     <string name="config_no_features">без функций</string>
     <string name="config_loras_baked">вшито LoRA: %1$d</string>
     <string name="config_clip_skip">clip skip %1$d</string>
+    <string name="build_for_label">Собрать для</string>
+    <string name="build_for_this_phone">Этот телефон (v%1$d)</string>
+    <string name="build_for_v75">v75 (8 Gen 3)</string>
+    <string name="build_for_v73">v73, 8 МБ (8 Gen 2)</string>
+    <string name="build_for_v73_2mb">v73, 2 МБ (8s Gen 3)</string>
+    <string name="build_for_v69">v69 (8 Gen 1)</string>
+    <string name="build_for_note_phone">Компилируется для чипа этого телефона. Модель работает и на более новых чипах, но не на старых.</string>
+    <string name="build_for_note_target">Компилируется для более старого чипа компилятором Qualcomm для ПК, запущенным здесь в эмуляции x86: медленнее обычной конвертации и примерно на 0,5 ГБ больше памяти. Модель работает на этом чипе и на более новых.</string>
+    <string name="build_for_note_download">Нужны инструменты для старых чипов, разовая загрузка %1$d МБ.</string>
+    <string name="config_target">для %1$s</string>
+    <string name="stage_oldchip_download">Загрузка инструментов для старых чипов…</string>
+    <string name="utility_oldchip_title">Инструменты для старых чипов</string>
+    <string name="utility_oldchip_desc">Для сборки под более старый чип нужен файл %1$s (%2$d МБ), он загружается при первом использовании. Если загрузка не работает, скачайте файл другим способом и импортируйте его здесь.</string>
+    <string name="oldchip_installed">Установлены.</string>
+    <string name="oldchip_not_installed">Не установлены.</string>
+    <string name="import_oldchip">Импорт инструментов для старых чипов</string>
+    <string name="oldchip_importing">Импорт…</string>
+    <string name="oldchip_imported">Инструменты для старых чипов установлены.</string>
 </resources>

@@ -28,6 +28,10 @@ import java.security.MessageDigest
  * Built once and cached in `filesDir/vae_sdxl` with a stamp naming what it was built from; a
  * missing or different stamp (for example Mr.J's downloaded contexts from an older version)
  * means rebuild. A VAE zip imported in the Utility tab is stamped [IMPORTED] and used as is.
+ *
+ * A build for an older chip ([OldChip.Target]) gets its own cache, `filesDir/vae_sdxl_<target>`,
+ * compiled for that target through the x86 generator; its stamp names the target and the
+ * older-chip bundle instead of this phone's SoC. Imports apply to the phone's own cache only.
  */
 object SdxlVae {
     /** Pinned to a commit so the bytes cannot change under the SHA-256. */
@@ -43,15 +47,19 @@ object SdxlVae {
 
     val FILES = listOf("vae_encoder.bin", "vae_decoder.bin")
 
-    fun dir(context: Context) = File(context.filesDir, "vae_sdxl")
-    private fun stamp(context: Context) = File(dir(context), "built_for.txt")
-    private fun key() = "$RECIPE;soc-${Build.SOC_MODEL}"
+    fun dir(context: Context, target: OldChip.Target? = null) =
+        File(context.filesDir, if (target == null) "vae_sdxl" else "vae_sdxl_${target.id}")
+    private fun stamp(context: Context, target: OldChip.Target? = null) = File(dir(context, target), "built_for.txt")
 
-    fun isReady(context: Context): Boolean {
-        val d = dir(context)
+    /** What a cache must have been built from: this phone's SoC, or an older-chip target and bundle. */
+    internal fun key(target: OldChip.Target?, soc: String = Build.SOC_MODEL) =
+        if (target == null) "$RECIPE;soc-$soc" else "$RECIPE;target-${target.id};${OldChip.bundleKey}"
+
+    fun isReady(context: Context, target: OldChip.Target? = null): Boolean {
+        val d = dir(context, target)
         if (FILES.any { !File(d, it).isFile || File(d, it).length() == 0L }) return false
-        val s = stamp(context).takeIf { it.isFile }?.readText()?.trim() ?: return false
-        return s == key() || s == IMPORTED
+        val s = stamp(context, target).takeIf { it.isFile }?.readText()?.trim() ?: return false
+        return s == key(target) || (target == null && s == IMPORTED)
     }
 
     /** Marks the current files as a user's own import (Utility tab). */
@@ -70,7 +78,7 @@ object SdxlVae {
     enum class Step { DOWNLOAD, ENCODER_WEIGHTS, ENCODER_COMPILE, DECODER_WEIGHTS, DECODER_COMPILE }
 
     /**
-     * Makes sure this phone's contexts exist, building them if needed.
+     * Makes sure this phone's contexts (or [target]'s) exist, building them if needed.
      * [onStep] marks each build step, [onDetail] carries progress text.
      */
     suspend fun ensure(
@@ -79,13 +87,14 @@ object SdxlVae {
         report: ConversionReport,
         onStep: (Step) -> Unit,
         onDetail: (Step, String) -> Unit,
+        target: OldChip.Target? = null,
     ) {
-        if (isReady(context)) {
-            report.record("SDXL VAE: cached contexts (${stamp(context).readText().trim()})")
+        if (isReady(context, target)) {
+            report.record("SDXL VAE: cached contexts (${stamp(context, target).readText().trim()})")
             return
         }
-        report.record("SDXL VAE: building for ${Build.SOC_MODEL} (${key()})")
-        val d = dir(context).apply { mkdirs() }
+        report.record("SDXL VAE: building for ${target?.id ?: Build.SOC_MODEL} (${key(target)})")
+        val d = dir(context, target).apply { mkdirs() }
         val vaeWork = File(work, "sdxl_vae").apply { deleteRecursively(); mkdirs() }
         try {
             onStep(Step.DOWNLOAD)
@@ -105,7 +114,7 @@ object SdxlVae {
                 ) { onDetail(weights, it) }
                 onStep(compile)
                 val bin = Converter.stageCompile(
-                    context, pack, componentWork, CheckpointInfo.Model.SDXL, report, component,
+                    context, pack, componentWork, CheckpointInfo.Model.SDXL, report, component, target = target,
                 ) { onDetail(compile, it) }
                 val kept = File(vaeWork, "$component.bin")
                 if (!bin.renameTo(kept)) throw Converter.Failure("could not retain $component.bin")
@@ -113,13 +122,13 @@ object SdxlVae {
                 componentWork.deleteRecursively()
             }
             // Old files (and any stale stamp) go only once both new contexts exist.
-            stamp(context).delete()
+            stamp(context, target).delete()
             for ((component, f) in built) {
-                val target = File(d, "$component.bin")
-                target.delete()
-                if (!f.renameTo(target)) f.copyTo(target, overwrite = true)
+                val dest = File(d, "$component.bin")
+                dest.delete()
+                if (!f.renameTo(dest)) f.copyTo(dest, overwrite = true)
             }
-            stamp(context).writeText(key())
+            stamp(context, target).writeText(key(target))
             // The 335 MB source is only needed to build again; a later rebuild downloads it again.
             File(d, SOURCE_NAME).delete()
             report.record("SDXL VAE: built ${FILES.joinToString { "$it=${File(d, it).length()}" }}")

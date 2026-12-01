@@ -66,8 +66,9 @@ do not contain the marker. This does not alter the QNN graph. See
 |---|---|---|
 | SDXL VAE source (fp16-fix), 334.6 MB | First SDXL conversion on a phone, then compiled there and deleted | `huggingface.co/madebyollin/sdxl-vae-fp16-fix` (pinned commit), or a VAE zip imported in the Utility tab |
 | SD1.5 inpainting difference, 1.72 GB | First plain-SD1.5 → inpainting conversion | `huggingface.co/AbrahamPJ/npuforge-sd15-inpaint-diff`, or a copy chosen with *Use downloaded file* |
+| Older-chip tools, 56.1 MB | First build for an older chip ([below](#builds-for-older-chips)) | Not hosted yet; import `npuforge-oldchip-1.zip` in the Utility tab |
 
-Both downloads resume a partial file and alternate between huggingface.co and
+Downloads resume a partial file and alternate between huggingface.co and
 `hf-mirror.com`, starting from the source chosen in the Utility tab (*Download
 source*); until one is chosen, a mainland-China timezone starts with the mirror. The mirror was added for a field report from China
 (27 September 2026: "downloads a little, then stops, dozens of times"); the
@@ -224,7 +225,8 @@ of adapter effect and broader adapter coverage remain outstanding.
   `qnn-context-binary-utility`, 28 September 2026). A context runs only on its
   arch or newer, so convert on the phone that will generate; an export made on
   an 8 Elite will not load on an 8 Gen 2. The configs' graph options (VTCM, O,
-  finalize settings) do apply.
+  finalize settings) do apply. A newer phone can build for an older chip
+  through emulation instead ([Builds for older chips](#builds-for-older-chips)).
 - **Snapdragon 8 Gen 1 / 8+ Gen 1 (SM8450/SM8475, v69): SD1.5 supported from
   1.0.5.** The compiler needs the device's HTP libraries; v1.0.3 removed V69,
   and the compiler then exited at once (field report, 27 September). 1.0.5
@@ -242,6 +244,69 @@ of adapter effect and broader adapter coverage remain outstanding.
 - A foreground service, renewable wake lock and visible-screen keep-awake
   support long conversions. They do not prevent every allocation failure or
   process termination.
+
+### Builds for older chips
+
+A phone with a newer HTP than the target can build an export for an older
+chip: *Build for* on the Convert tab, shown only when the phone is newer than
+at least one target. Targets: v75 (8 Gen 3, SoC model 57), v73 (8 Gen 2, 43)
+and v69 (8 Gen 1, 36), each with 8 MB VTCM. For now these are offered for
+SD1.5 models only: SDXL under box64 has no memory measurement yet
+(`OldChip.SDXL_MEASURED`), and v69 will never take SDXL. An export built for
+a target runs on that chip and newer ones; its name ends in the target
+(`_v73`) and `swap_features.json` carries
+`"target":{"id","dsp_arch","soc_model","vtcm_mb"}` before `detail`.
+
+How: the phone's own QNN libraries always compile for the live DSP's arch
+(table above), and only QAIRT's x86_64 backend compiles for a configured arch
+([notes/2026-12-01-older-chip-builds.md](../notes/2026-12-01-older-chip-builds.md)).
+So each compile records the template's graph with its weights
+(`libgraphrec_record.so`, [native/graphrec](../native/graphrec)), then runs
+the x86 `qnn-context-binary-generator` under box64 with the template's own
+`htp_config.json` graph options and the target's `dsp_arch`, `soc_model`
+and `vtcm_mb`. The SDXL VAE is cached per target (`filesDir/vae_sdxl_<id>`).
+
+The x86 side is a separate 56.1 MB download (*older-chip tools*,
+`npuforge-oldchip-1.zip`, 154.9 MB unpacked, SHA-256 pinned; built by
+`tools/oldchip_bundle.sh`), or a file imported in the Utility tab. **It is
+not hosted yet** (`OldChip.BUNDLE_PATH` is empty), so for now only an
+imported copy works. Android denies an app `execve` of a file in its data
+directory, so `libulexec.so` ([native/ulexec](../native/ulexec/ulexec.c))
+maps the bundle's glibc loader and jumps to it. Three things were needed
+inside the app (S25 Ultra, targetSdk 37, measured 2026-12-01):
+`HOME` set (box64 0.4.3 dereferences `getpwuid()` otherwise and crashes);
+a SIGSYS handler returning ENOSYS for system calls the app seccomp filter
+forbids; and glibc patched so `set_robust_list` and `rseq` return ENOSYS
+(`tools/oldchip_glibc_patch.py`), because glibc makes them with all signals
+blocked and the filter then kills the thread.
+
+Measured in the app sandbox (probe app with the same jniLibs and bundle
+files, S25 Ultra, SD1.5 VAE decoder template and a real pack):
+
+| Step | Result |
+|---|---|
+| Record the template lib with the pack | 0.08 s; recording byte-identical to the shell run |
+| x86 compile for v73 / 43 / 8 MB | 37.3 s, peak RSS 2.04 GB; context reports dspArch 73, socModel 43 |
+| x86 compile for v75 / 57 | 36.9 s, 2.05 GB; dspArch 75, socModel 57 |
+| x86 compile for v69 / 36 | 27.0 s, 2.05 GB; dspArch 69, socModel 36 |
+| Tiny two-conv graph, v73, direct and replayed | 1.8 s / 1.6 s; md5 identical to the PC's native x86 build |
+
+The phone's own compile of the same graph takes 40 to 66 s at 1.75 GB.
+
+Limits:
+- **No 8s Gen 3 (SM8635, 2 MB VTCM) target.** For SoC model 68 the x86
+  compiler rejects the VAE graphs' float32 to float16 Convert node (error
+  0xc26, with 2 MB and 8 MB VTCM alike), the same failure as SM8735 below.
+  Every export compiles an FP16 VAE, so the target is defined but not offered.
+  Whether the 8s Gen 3 can run SD1.5 at all is unreported.
+- Not yet run in the app itself: a UNet (the phone's native SD1.5 compile
+  peaks near 4.8 GB; emulation added about 0.3 to 0.5 GB on the VAE), any
+  SDXL graph, a full export, or loading an exported context on a v73/v69
+  phone. No exported model from this path has been rendered.
+- The storage-backed compiler allocator is a bionic preload and does not
+  apply under box64, so low-RAM phones (under 10 GiB) are not offered
+  targets.
+- Phones the app does not know (`OldChip.archOf`) see no selector.
 
 ### Recorded measurements
 

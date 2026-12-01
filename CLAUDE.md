@@ -37,6 +37,9 @@ aid; measured results and limitations belong in the topic documents below.
   VAE for SD1.5; SDXL compiles the fp16-fix VAE on the phone once and caches it
   (`SdxlVae.kt`; up to 1.0.12 it downloaded Mr.J's v75-only contexts)
   ([docs/LIMITS.md](docs/LIMITS.md) §Downloads).
+- Builds for older chips (`OldChip.kt`) run QAIRT's x86 compiler under box64
+  via `libulexec.so` and a downloaded bundle; SoC 68 (8s Gen 3) lacks FP16 there
+  ([docs/LIMITS.md](docs/LIMITS.md) §Builds for older chips).
 - Share test builds as `assemblePreview`, never the debug APK: debug carries
   Local Dream's CC BY-NC backend and the DSP probe. SD1.5 exports need
   Nightmare Mobile 1.6.033 or later (float32 VAE; see docs/SD15-INPAINT.md).

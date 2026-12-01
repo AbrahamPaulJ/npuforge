@@ -98,6 +98,10 @@ android {
             keepDebugSymbols += "**/libQnn*.so"
             keepDebugSymbols += "**/libstable_diffusion_core.so"
             keepDebugSymbols += "**/libqnnnetrun.so"
+            // Builds for older chips (OldChip): the userland exec trampoline and the
+            // graph recorder are executables too.
+            keepDebugSymbols += "**/libulexec.so"
+            keepDebugSymbols += "**/libgraphrec_record.so"
         }
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     }
@@ -215,7 +219,44 @@ val compileCompilerHeap = tasks.register<CompileCompilerHeap>("compileCompilerHe
     })
     outputDirectory.set(layout.buildDirectory.dir("generated/compilerHeap/jniLibs"))
 }
+// Owns libulexec.so: maps the older-chip bundle's glibc loader from app storage and jumps to it,
+// because an app may not execve a file there (OldChip.kt, native/ulexec/ulexec.c).
+abstract class CompileUlexec @Inject constructor(
+    private val process: ExecOperations,
+) : DefaultTask() {
+    @get:InputFile abstract val source: RegularFileProperty
+    @get:InputFile abstract val compiler: RegularFileProperty
+    @get:InputFile abstract val ndkRevision: RegularFileProperty
+    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun compile() {
+        val output = outputDirectory.get().file("arm64-v8a/libulexec.so").asFile
+        output.parentFile.mkdirs()
+        process.exec {
+            commandLine(
+                compiler.get().asFile,
+                "-O2", "-std=gnu11", "-Wall", "-Wextra",
+                "-Wl,-z,max-page-size=16384", "-Wl,-z,common-page-size=16384",
+                source.get().asFile, "-o", output,
+            )
+        }
+    }
+}
+
+val compileUlexec = tasks.register<CompileUlexec>("compileUlexec") {
+    group = "build"
+    description = "Build the userland exec trampoline for builds for older chips."
+    source.set(rootProject.layout.projectDirectory.file("native/ulexec/ulexec.c"))
+    ndkRevision.set(converterNdk.map { it.file("source.properties") })
+    compiler.set(converterNdk.map {
+        it.file(ndkClang("aarch64-linux-android31-clang"))
+    })
+    outputDirectory.set(layout.buildDirectory.dir("generated/ulexec/jniLibs"))
+}
+
 androidComponents.onVariants { variant ->
+    variant.sources.jniLibs?.addGeneratedSourceDirectory(compileUlexec, CompileUlexec::outputDirectory)
     variant.sources.jniLibs?.addGeneratedSourceDirectory(compileTplconv, CompileTplconv::outputDirectory)
     variant.sources.jniLibs?.addGeneratedSourceDirectory(compileComponentconv, CompileTplconv::outputDirectory)
     variant.sources.jniLibs?.addGeneratedSourceDirectory(compileCompilerHeap, CompileCompilerHeap::outputDirectory)

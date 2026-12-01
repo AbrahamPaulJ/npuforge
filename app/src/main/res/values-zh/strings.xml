@@ -141,4 +141,22 @@
     <string name="config_no_features">无功能</string>
     <string name="config_loras_baked">已融合 %1$d 个 LoRA</string>
     <string name="config_clip_skip">clip skip %1$d</string>
+    <string name="build_for_label">目标芯片</string>
+    <string name="build_for_this_phone">本机 (v%1$d)</string>
+    <string name="build_for_v75">v75 (8 Gen 3)</string>
+    <string name="build_for_v73">v73, 8 MB (8 Gen 2)</string>
+    <string name="build_for_v73_2mb">v73, 2 MB (8s Gen 3)</string>
+    <string name="build_for_v69">v69 (8 Gen 1)</string>
+    <string name="build_for_note_phone">为本机芯片编译。导出的模型也能在更新的芯片上运行，但不能在更旧的芯片上运行。</string>
+    <string name="build_for_note_target">使用高通的 PC 编译器为较旧的芯片编译，在本机通过 x86 模拟运行：比普通转换慢，并多占用约 0.5 GB 内存。导出的模型可在该芯片及更新的芯片上运行。</string>
+    <string name="build_for_note_download">需要旧芯片工具，一次性下载 %1$d MB。</string>
+    <string name="config_target">目标 %1$s</string>
+    <string name="stage_oldchip_download">正在下载旧芯片工具…</string>
+    <string name="utility_oldchip_title">旧芯片工具</string>
+    <string name="utility_oldchip_desc">为较旧的芯片编译需要 %1$s (%2$d MB)，首次使用时下载。如果下载失败，可用其他方式获取该文件并在此导入。</string>
+    <string name="oldchip_installed">已安装。</string>
+    <string name="oldchip_not_installed">未安装。</string>
+    <string name="import_oldchip">导入旧芯片工具</string>
+    <string name="oldchip_importing">正在导入…</string>
+    <string name="oldchip_imported">旧芯片工具已安装。</string>
 </resources>

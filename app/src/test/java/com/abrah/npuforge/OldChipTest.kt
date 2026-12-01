@@ -1,0 +1,133 @@
+package com.abrah.npuforge
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** [OldChip]: which targets a phone offers, the per-target graph config and the export marker. */
+class OldChipTest {
+
+    private val sd15 = "{\n  \"graphs\": [{\"vtcm_mb\": 8, \"graph_names\": [\"model\"], \"O\": 3.0}],\n" +
+        "  \"devices\": [{\"dsp_arch\": \"v73\", \"soc_model\": 43, \"cores\": [{\"perf_profile\": \"burst\"," +
+        " \"rpc_control_latency\": 100}]}]\n}\n"
+    private val sdxl = "{\"graphs\":[{\"vtcm_mb\":8,\"graph_names\":[\"model\"],\"O\":3.0,\"finalize_config\":" +
+        "{\"source_destructive_ops\":0,\"source_destructive_custom_ops\":0}}],\"devices\":[{\"dsp_arch\":\"v75\"," +
+        "\"soc_model\":57,\"cores\":[{\"perf_profile\":\"burst\",\"rpc_control_latency\":100}]}]}"
+
+    @Test
+    fun aPhoneOffersOnlyOlderArchs() {
+        val all = listOf(OldChip.Target.V75, OldChip.Target.V73, OldChip.Target.V69)
+        assertEquals(all, OldChip.targetsFor(OldChip.archOf("SM8750")))
+        assertEquals(all, OldChip.targetsFor(OldChip.archOf("SM8850")))
+        assertEquals(listOf(OldChip.Target.V73, OldChip.Target.V69), OldChip.targetsFor(OldChip.archOf("SM8650")))
+        assertEquals(listOf(OldChip.Target.V69), OldChip.targetsFor(OldChip.archOf("SM8550")))
+        assertEquals(listOf(OldChip.Target.V69), OldChip.targetsFor(OldChip.archOf("SM8635")))
+        // The oldest supported arch and unknown chips get no selector at all.
+        assertTrue(OldChip.targetsFor(OldChip.archOf("SM8450")).isEmpty())
+        assertTrue(OldChip.targetsFor(OldChip.archOf("SM7550")).isEmpty())
+    }
+
+    @Test
+    fun aTargetWithoutFp16IsNeverOffered() {
+        // QAIRT 2.50's x86 compiler rejects the FP16 VAE graphs for SoC model 68 (SM8635), measured
+        // 2026-12-01; every export compiles one, so offering it would only ever fail.
+        assertFalse(OldChip.Target.V73_2MB.fp16)
+        for (arch in listOf(73, 75, 79, 81, 99)) assertFalse(OldChip.Target.V73_2MB in OldChip.targetsFor(arch))
+    }
+
+    @Test
+    fun sdxlIsNotOfferedUntilMeasured() {
+        // No target takes SDXL until the SDXL UNet under box64 is measured (OldChip.SDXL_MEASURED);
+        // after that, still never v69.
+        assertTrue(OldChip.Target.entries.none(OldChip::allowsSdxl))
+    }
+
+    @Test
+    fun targetIdsRoundTrip() {
+        for (t in OldChip.Target.entries) assertEquals(t, OldChip.Target.fromId(t.id))
+        assertNull(OldChip.Target.fromId("v79"))
+        assertNull(OldChip.Target.fromId(null))
+    }
+
+    @Test
+    fun configReplacesArchSocAndVtcmOnly() {
+        val v73small = OldChip.targetConfig(sd15, OldChip.Target.V73_2MB)
+        assertEquals(
+            sd15.replace("\"vtcm_mb\": 8", "\"vtcm_mb\": 2").replace("\"soc_model\": 43", "\"soc_model\": 68"),
+            v73small,
+        )
+        val v69 = OldChip.targetConfig(sd15, OldChip.Target.V69)
+        assertEquals(sd15.replace("\"v73\"", "\"v69\"").replace("\"soc_model\": 43", "\"soc_model\": 36"), v69)
+    }
+
+    @Test
+    fun configKeepsTheSdxlFinalizeOptions() {
+        val v73 = OldChip.targetConfig(sdxl, OldChip.Target.V73)
+        assertEquals(sdxl.replace("\"v75\"", "\"v73\"").replace("\"soc_model\":57", "\"soc_model\":43"), v73)
+        assertTrue(v73.contains("\"O\":3.0,\"finalize_config\":{\"source_destructive_ops\":0,\"source_destructive_custom_ops\":0}"))
+    }
+
+    @Test
+    fun everyShippedTemplateConfigConverts() {
+        val assets = File("src/main/assets")
+        val configs = assets.walk().filter { it.name == "htp_config.json" }.toList()
+        assertTrue("found ${configs.size} template configs", configs.size >= 8)
+        for (f in configs) for (t in OldChip.Target.entries) {
+            val out = OldChip.targetConfig(f.readText(), t)
+            assertTrue(f.path, out.contains(Regex("\"dsp_arch\"\\s*:\\s*\"v${t.arch}\"")))
+            assertTrue(f.path, out.contains(Regex("\"soc_model\"\\s*:\\s*${t.socModel}\\b")))
+            assertTrue(f.path, out.contains(Regex("\"vtcm_mb\"\\s*:\\s*${t.vtcmMb}\\b")))
+            assertTrue(f.path, out.contains(Regex("\"O\"\\s*:\\s*3\\.0")))
+        }
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun aConfigWithoutTheDeviceFailsLoudly() {
+        OldChip.targetConfig("{\"graphs\":[{\"vtcm_mb\":8}]}", OldChip.Target.V73)
+    }
+
+    @Test
+    fun theManifestNamesTheTargetBeforeDetailAndFeatures() {
+        val m = Converter.manifestJson(
+            CheckpointInfo.Model.SD15_SWAP, listOf("cn", "inp"), "swap_v3", 77,
+            CheckpointInfo.PredictionType.EPSILON, "npuforge x", "SM8750", OldChip.Target.V73_2MB,
+        )
+        assertTrue(m.contains("\"soc\":\"SM8750\",\"target\":{\"id\":\"v73_2mb\",\"dsp_arch\":\"v73\",\"soc_model\":68," +
+            "\"vtcm_mb\":2},\"detail\":{"))
+        assertTrue(m.endsWith("\"features\":[\"cn\",\"inp\"]}"))
+        val own = Converter.manifestJson(
+            CheckpointInfo.Model.SD15_SWAP, listOf("cn"), "swap_v3", 77,
+            CheckpointInfo.PredictionType.EPSILON, "npuforge x", "SM8750",
+        )
+        assertFalse(own.contains("\"target\""))
+    }
+
+    @Test
+    fun sdxlVaeCachesAreKeyedByTarget() {
+        val phone = SdxlVae.key(null, "SM8750")
+        assertTrue(phone.endsWith(";soc-SM8750"))
+        val keys = OldChip.Target.entries.map { SdxlVae.key(it, "SM8750") }
+        assertEquals(keys.size, keys.toSet().size)
+        assertTrue(keys.all { it.contains(OldChip.bundleKey) && it != phone })
+    }
+
+    @Test
+    fun generatorRunsThroughUlexecAndTheBundlesLoader() {
+        val cmd = OldChip.generatorCommand(File("/lib"), File("/b"), listOf("--model", "m"))
+        assertEquals(
+            listOf(
+                File("/lib/libulexec.so").absolutePath, File("/b/alib/ld-linux-aarch64.so.1").absolutePath,
+                "--library-path", File("/b/alib").absolutePath, File("/b/box64").absolutePath,
+                File("/b/xbin/qnn-context-binary-generator").absolutePath, "--model", "m",
+            ),
+            cmd,
+        )
+        val env = OldChip.generatorEnv(File("/b"), File("/w"), File("/w/unet.qgr"))
+        assertEquals(File("/w").absolutePath, env["HOME"])
+        assertEquals(File("/w/unet.qgr").absolutePath, env["GRAPHREC_FILE"])
+        assertEquals(File("/b/xlib").absolutePath, env["BOX64_LD_LIBRARY_PATH"])
+    }
+}

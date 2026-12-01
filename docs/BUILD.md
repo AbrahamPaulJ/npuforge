@@ -56,6 +56,28 @@ The tested runtime bundle contains v68, v69, v73, v75, v79 and v81 files. These
 are not a guarantee that every corresponding device supports the current
 templates. See [device/runtime packaging](ANDROID.md) and [limits](LIMITS.md).
 
+### Builds for older chips
+
+[Builds for older chips](LIMITS.md#builds-for-older-chips) need two more
+pieces. In the APK: `libgraphrec_record.so`, the recorder from
+`native/graphrec/build.sh` (`out/graphrec_record`, needs the QAIRT headers),
+copied into `app/src/main/jniLibs/arm64-v8a/`; and `libulexec.so`, which the
+`compileUlexec` Gradle task builds from `native/ulexec/ulexec.c`. Without the
+recorder the app hides *Build for*. Outside the APK: the older-chip tools zip,
+built on Linux/WSL with
+
+```sh
+QNN_SDK_ROOT=<QAIRT 2.50.0.260828> GRAPHREC_OUT=<graphrec out dir> \
+  OUT=<output dir> bash tools/oldchip_bundle.sh
+```
+
+It downloads the pinned box64 and glibc packages (SHA-256 checked), patches
+glibc (`tools/oldchip_glibc_patch.py`), copies the QAIRT x86 files and the
+host's x86 runtime libraries, and writes a deterministic zip, its size and
+SHA-256. A new bundle needs `OldChip.BUNDLE_SIZE` / `BUNDLE_SHA256` updated,
+and `BUNDLE_PATH` set once it is hosted. Its x86 runtime libraries come from
+the build host, so a different host gives a different zip.
+
 ### UNet templates
 
 | Asset directory | Files to supply |
@@ -123,8 +145,8 @@ From the repository root:
   not the debug APK: the debug build carries the debug-only DSP probe, its canary
   contexts and `app/src/debug/jniLibs` (Local Dream's CC BY-NC backend).
 
-The Gradle tasks that compile `tplconv`, `componentconv` and `libcompiler_heap`
-use the NDK's clang wrappers for the host OS, so the build also runs on Windows.
+The Gradle tasks that compile `tplconv`, `componentconv`, `libcompiler_heap` and
+`libulexec` use the NDK's clang wrappers for the host OS, so the build also runs on Windows.
 
 Release signing reads `Keys/signing.properties` in the project root, or the file
 named by `NPUFORGE_SIGNING_PROPERTIES`. The `Keys/` directory is excluded from

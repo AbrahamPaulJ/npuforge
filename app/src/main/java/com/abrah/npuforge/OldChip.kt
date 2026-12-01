@@ -1,0 +1,278 @@
+package com.abrah.npuforge
+
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.zip.ZipInputStream
+
+/**
+ * Builds for OLDER chips: a phone compiles HTP contexts for an older arch than its own, so one
+ * export serves that chip and every newer one (docs/LIMITS.md, "Builds for older chips").
+ *
+ * Why not the phone's own compiler: every ARM build of the HTP backend takes its platform info
+ * from the live DSP and compiles for the phone's arch whatever the config says (measured
+ * 2026-12-01, notes/2026-12-01-older-chip-builds.md). Only QAIRT's x86_64 backend prepares
+ * offline from the configured `dsp_arch` / `soc_model`. So each compile step becomes:
+ *
+ *  1. `libgraphrec_record.so` (jniLibs) runs the ARM template lib with the weight pack against a
+ *     fake QNN interface and writes the graph, weights included, to a recording (`.qgr`);
+ *  2. the x86 `qnn-context-binary-generator` compiles the recording for the target, through
+ *     `libgraphrec_replay_x86.so` as its `--model`, under box64 (x86_64 emulation).
+ *
+ * The x86 side is the [BUNDLE] download (box64, the aarch64 glibc it runs on, the x86 generator,
+ * backend and runtime libraries, the replay lib), unpacked to `filesDir/oldchip`. Android forbids
+ * an app to execve a file in its data directory, but not to map one executable, so
+ * `libulexec.so` (jniLibs, native/ulexec) maps the bundle's glibc loader and jumps to it; the
+ * loader maps box64, whose dynarec translates the x86 code. ulexec also answers the syscalls the
+ * app seccomp filter forbids with ENOSYS, and the bundle's glibc is patched for the two that
+ * glibc makes with signals blocked (tools/oldchip_glibc_patch.py).
+ */
+object OldChip {
+
+    /**
+     * A target chip family. [socModel] is QNN's SoC model number (QnnTypes.h), [vtcmMb] the
+     * graph VTCM size. "v73, 2 MB" is the Snapdragon 8s Gen 3 (SM8635), whose HTP has 2 MB VTCM.
+     *
+     * [fp16]: whether QAIRT's compiler accepts FP16 operations for that SoC. ⚠ For SoC model 68
+     * (SM8635) the x86 compiler rejects the VAE graphs' float32 to float16 Convert node
+     * ("Failed to validate op ... error 0xc26", measured 2026-12-01 with VTCM 2 and 8 alike), as
+     * the phone compiler does on SM8735 (docs/LIMITS.md). Every export compiles an FP16 VAE, so
+     * such a target is not offered: it could never finish an export.
+     */
+    enum class Target(val id: String, val arch: Int, val socModel: Int, val vtcmMb: Int, val fp16: Boolean = true) {
+        V75("v75", 75, 57, 8),
+        V73("v73", 73, 43, 8),
+        V73_2MB("v73_2mb", 73, 68, 2, fp16 = false),
+        V69("v69", 69, 36, 8);
+
+        /** Its name in the UI and the conversion config line. */
+        val labelRes: Int
+            get() = when (this) {
+                V75 -> R.string.build_for_v75
+                V73 -> R.string.build_for_v73
+                V73_2MB -> R.string.build_for_v73_2mb
+                V69 -> R.string.build_for_v69
+            }
+
+        companion object {
+            fun fromId(id: String?): Target? = entries.firstOrNull { it.id == id }
+        }
+    }
+
+    /** The HTP arch of a phone, from `Build.SOC_MODEL`; null for a chip this build does not know. */
+    fun archOf(socModel: String): Int? = when (socModel) {
+        "SM8450", "SM8475" -> 69
+        "SM8550", "SM8635", "SM8735" -> 73
+        "SM8650" -> 75
+        "SM8750" -> 79
+        "SM8850" -> 81
+        else -> null
+    }
+
+    /** Targets this phone can build for: every one older than its own arch that can take an FP16 VAE. */
+    fun targetsFor(phoneArch: Int?): List<Target> =
+        if (phoneArch == null) emptyList() else Target.entries.filter { it.arch < phoneArch && it.fp16 }
+
+    /**
+     * SDXL needs v73 or newer, as on the phone itself (8 Gen 1 is refused). ⚠ Also gated on
+     * [SDXL_MEASURED]: the SDXL UNet under box64 has no measurement yet, and the storage-backed
+     * allocator that keeps native SDXL compiles within phone RAM does not apply there.
+     */
+    fun allowsSdxl(target: Target): Boolean = SDXL_MEASURED && target.arch >= 73
+    private const val SDXL_MEASURED = false
+
+    /** The pinned bundle (tools/oldchip_bundle.sh, version 1). */
+    // TODO(hosting): the bundle is not hosted yet. Set this to its Hugging Face path
+    //  (`<owner>/<repo>/resolve/<commit>/npuforge-oldchip-1.zip`, the user's call where); until
+    //  then it can only be imported from a file in the Utility tab.
+    const val BUNDLE_PATH = ""
+    const val BUNDLE_NAME = "npuforge-oldchip-1.zip"
+    const val BUNDLE_SIZE = 56_065_815L
+    const val BUNDLE_SHA256 = "e22fa7ebbb405336dbfcd8c720de4f0159c237f5c9c96c3c9e29e4f80132600d"
+    const val BUNDLE_MB = 56
+
+    /** Names this bundle in stamps and SDXL VAE cache keys, so a new bundle rebuilds them. */
+    val bundleKey: String get() = "oldchip-1-" + BUNDLE_SHA256.take(12)
+
+    private const val RECORDER = "libgraphrec_record.so"
+    private const val LAUNCHER = "libulexec.so"
+
+    fun dir(context: Context) = File(context.filesDir, "oldchip")
+    private fun stamp(context: Context) = File(dir(context), "bundle.txt")
+
+    /** This APK carries the jniLibs half (recorder and launcher) and the phone is not low on RAM. */
+    fun supported(context: Context): Boolean {
+        val libs = File(context.applicationInfo.nativeLibraryDir)
+        return File(libs, RECORDER).isFile && File(libs, LAUNCHER).isFile && !Converter.isLowRam(context)
+    }
+
+    /** What the "Build for" selector offers on this phone; empty hides it. */
+    fun offered(context: Context): List<Target> =
+        if (supported(context)) targetsFor(archOf(Build.SOC_MODEL)) else emptyList()
+
+    fun isReady(context: Context): Boolean =
+        stamp(context).takeIf { it.isFile }?.readText()?.trim() == BUNDLE_SHA256 &&
+            REQUIRED.all { File(dir(context), it).isFile }
+
+    private val REQUIRED = listOf(
+        "alib/ld-linux-aarch64.so.1", "box64", "xbin/qnn-context-binary-generator",
+        "xlib/libQnnHtp.so", "xlib/libQnnHtpNetRunExtensions.so", "xlib/libgraphrec_replay_x86.so",
+    )
+
+    /**
+     * `htp_config.json` for [target]: the template's own graph options (O, finalize settings)
+     * with the device's arch and SoC model and the graph's VTCM size replaced.
+     */
+    fun targetConfig(template: String, target: Target): String {
+        fun swap(text: String, key: String, value: String, quoted: Boolean): String {
+            val re = Regex("(\"$key\"\\s*:\\s*)" + if (quoted) "\"[^\"]*\"" else "[0-9.]+")
+            require(re.containsMatchIn(text)) { "htp_config has no $key" }
+            return re.replace(text) { it.groupValues[1] + if (quoted) "\"$value\"" else value }
+        }
+        var out = swap(template, "dsp_arch", "v${target.arch}", quoted = true)
+        out = swap(out, "soc_model", target.socModel.toString(), quoted = false)
+        out = swap(out, "vtcm_mb", target.vtcmMb.toString(), quoted = false)
+        return out
+    }
+
+    /** Recorder command: the ARM template lib in, the recording out. */
+    fun recordCommand(libDir: File, modelLib: File, recording: File): List<String> =
+        listOf(File(libDir, RECORDER).absolutePath, modelLib.absolutePath, recording.absolutePath)
+
+    /** The x86 generator under box64, started through ulexec and the bundle's glibc loader. */
+    fun generatorCommand(libDir: File, bundle: File, args: List<String>): List<String> =
+        listOf(
+            File(libDir, LAUNCHER).absolutePath,
+            File(bundle, "alib/ld-linux-aarch64.so.1").absolutePath,
+            "--library-path", File(bundle, "alib").absolutePath,
+            File(bundle, "box64").absolutePath,
+            File(bundle, "xbin/qnn-context-binary-generator").absolutePath,
+        ) + args
+
+    /**
+     * Environment for [generatorCommand]. ⚠ HOME is required: an app UID has no passwd entry, and
+     * box64 0.4.3 dereferences getpwuid(getuid()) when HOME is unset (SIGSEGV at startup, found
+     * in-app 2026-12-01).
+     */
+    fun generatorEnv(bundle: File, work: File, recording: File): Map<String, String> = mapOf(
+        "HOME" to work.absolutePath,
+        "BOX64_LD_LIBRARY_PATH" to File(bundle, "xlib").absolutePath,
+        "BOX64_LOG" to "0",
+        "BOX64_NOBANNER" to "1",
+        "GRAPHREC_FILE" to recording.absolutePath,
+    )
+
+    /** Makes sure the bundle is unpacked, downloading it if needed. */
+    suspend fun ensure(context: Context, onProgress: (String) -> Unit) {
+        if (isReady(context)) return
+        val zip = File(context.filesDir, "$BUNDLE_NAME.part")
+        if (BUNDLE_PATH.isEmpty()) {
+            throw Converter.Failure(
+                "The older-chip tools ($BUNDLE_NAME) are not available for download yet. Import the " +
+                    "file in the Utility tab, then convert again.",
+            )
+        }
+        if (context.filesDir.usableSpace + zip.length() < BUNDLE_SIZE * 4) {
+            throw Converter.Failure(
+                "The older-chip tools need about ${BUNDLE_SIZE * 4 / 1_000_000} MB free; " +
+                    "${context.filesDir.usableSpace / 1_000_000} MB is available.",
+            )
+        }
+        var lastPct = -1
+        try {
+            HfDownload.fetch(context, BUNDLE_PATH, zip, BUNDLE_SIZE, onProgress = { done, total ->
+                val pct = (done * 100 / total).toInt()
+                if (pct != lastPct) {
+                    lastPct = pct
+                    onProgress("$pct% of $BUNDLE_MB MB")
+                }
+            }, onRetry = { onProgress("retrying ($it)") })
+        } catch (e: IOException) {
+            throw Converter.Failure(
+                "Downloading the older-chip tools failed: ${e.message}. Progress is kept; retry, or " +
+                    "import $BUNDLE_NAME in the Utility tab.",
+            )
+        }
+        install(context, zip, onProgress)
+    }
+
+    /** Imports a user-supplied copy of the bundle (Utility tab); it must be the pinned file. */
+    suspend fun import(context: Context, uri: Uri) {
+        val zip = File(context.filesDir, "$BUNDLE_NAME.part")
+        zip.delete()
+        context.contentResolver.openInputStream(uri)!!.use { input ->
+            zip.outputStream().use { out ->
+                val buffer = ByteArray(1 shl 20)
+                var total = 0L
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    total += n
+                    if (total > BUNDLE_SIZE) {
+                        zip.delete()
+                        throw Converter.Failure("This is not $BUNDLE_NAME (larger than the pinned file).")
+                    }
+                    out.write(buffer, 0, n)
+                }
+            }
+        }
+        install(context, zip) {}
+    }
+
+    /** Verifies [zip] against the pin, unpacks it beside the old bundle and swaps it in. */
+    private suspend fun install(context: Context, zip: File, onProgress: (String) -> Unit) {
+        onProgress("verifying")
+        val hex = sha256(zip)
+        if (zip.length() != BUNDLE_SIZE || hex != BUNDLE_SHA256) {
+            zip.delete()
+            throw Converter.Failure(
+                "The older-chip tools failed verification (${hex.take(12)}, expected " +
+                    "${BUNDLE_SHA256.take(12)}); the file was removed.",
+            )
+        }
+        onProgress("unpacking")
+        val staging = File(context.filesDir, "oldchip.new").apply { deleteRecursively(); mkdirs() }
+        val root = staging.canonicalFile
+        try {
+            ZipInputStream(zip.inputStream().buffered(1 shl 20)).use { z ->
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val entry = z.nextEntry ?: break
+                    val out = File(staging, entry.name).canonicalFile
+                    // A pinned file cannot hold a path escape, but check anyway.
+                    if (!out.path.startsWith(root.path + File.separator)) throw Converter.Failure("bad entry ${entry.name}")
+                    if (entry.isDirectory) { out.mkdirs(); continue }
+                    out.parentFile?.mkdirs()
+                    out.outputStream().use { z.copyTo(it, 1 shl 20) }
+                }
+            }
+            File(staging, "bundle.txt").writeText(BUNDLE_SHA256)
+            val target = dir(context)
+            target.deleteRecursively()
+            if (!staging.renameTo(target)) throw Converter.Failure("could not install the older-chip tools")
+        } finally {
+            staging.deleteRecursively()
+            zip.delete()
+        }
+    }
+
+    private suspend fun sha256(f: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { input ->
+            val buffer = ByteArray(1 shl 20)
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val n = input.read(buffer)
+                if (n < 0) break
+                md.update(buffer, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+}

@@ -294,6 +294,13 @@ private fun ConvertScreen() {
         "inp" in sdxlSwapKept
     // SD1.5 only; kept across checkpoints. 2 is the long-standing default.
     var clipSkip by rememberSaveable { mutableStateOf(2) }
+    // Build for an older chip (OldChip): offered only when this phone is newer than a target and
+    // the APK carries the recorder and launcher. Kept across checkpoints; SDXL hides v69.
+    val buildTargets = remember { OldChip.offered(context) }
+    val phoneArch = remember { OldChip.archOf(Build.SOC_MODEL) }
+    var buildTargetId by rememberSaveable { mutableStateOf("") }
+    val buildChoices = buildTargets.filter { report?.model?.isSdxl != true || OldChip.allowsSdxl(it) }
+    val buildTarget = OldChip.Target.fromId(buildTargetId)?.takeIf { it in buildChoices }
     val loras = rememberSaveable(
         saver = listSaver<SnapshotStateList<Triple<Uri, String, Float>>, Any>(
             save = { items -> items.flatMap { listOf(it.first.toString(), it.second, it.third) } },
@@ -315,7 +322,8 @@ private fun ConvertScreen() {
         val suffix = (if (clipSkip == 1 && report?.model != CheckpointInfo.Model.SDXL) "_cs1" else "") +
             (if (asInpaint) "_inpaint" else "") +
             (if (asSwap) "_npuforge_swap" else "") +
-            (if (swapInpaint || sdxlSwapInpaint) "_inpaint" else "")
+            (if (swapInpaint || sdxlSwapInpaint) "_inpaint" else "") +
+            (buildTarget?.let { "_${it.id}" } ?: "")
         if (suffix.isEmpty()) base else base.take(60 - suffix.length) + suffix
     }
 
@@ -387,19 +395,19 @@ private fun ConvertScreen() {
                 ConvertService.start(
                     context, checkpoint, modelName, model = CheckpointInfo.Model.SDXL_SWAP,
                     inpaintDiffUri = uri, swapFeatures = sdxlSwapKept,
-                    predictionType = predictionType.takeIf { predictionTypeOverridden },
+                    predictionType = predictionType.takeIf { predictionTypeOverridden }, target = buildTarget,
                 )
             } else if (swapInpaint) {
                 ConvertService.start(
                     context, checkpoint, modelName, model = CheckpointInfo.Model.SD15_SWAP,
                     inpaintDiffUri = uri, clipSkip = clipSkip, swapFeatures = swapKept,
-                    predictionType = predictionType.takeIf { predictionTypeOverridden },
+                    predictionType = predictionType.takeIf { predictionTypeOverridden }, target = buildTarget,
                 )
             } else {
                 ConvertService.start(
                     context, checkpoint, modelName, loras.map { it.first to it.third },
                     model = CheckpointInfo.Model.SD15_INPAINT, inpaintDiff = true, inpaintDiffUri = uri,
-                    clipSkip = clipSkip, predictionType = predictionType.takeIf { predictionTypeOverridden },
+                    clipSkip = clipSkip, predictionType = predictionType.takeIf { predictionTypeOverridden }, target = buildTarget,
                 )
             }
         }
@@ -845,6 +853,32 @@ private fun ConvertScreen() {
                         }
                     }
 
+                    if (report?.convertible == true && buildChoices.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(stringResource(R.string.build_for_label), style = MaterialTheme.typography.labelMedium)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = buildTarget == null, onClick = { buildTargetId = "" },
+                                    label = { Text(stringResource(R.string.build_for_this_phone, phoneArch ?: 0)) },
+                                )
+                                for (t in buildChoices) {
+                                    FilterChip(
+                                        selected = buildTarget == t, onClick = { buildTargetId = t.id },
+                                        label = { Text(stringResource(t.labelRes)) },
+                                    )
+                                }
+                            }
+                            Text(
+                                if (buildTarget == null) stringResource(R.string.build_for_note_phone)
+                                else stringResource(R.string.build_for_note_target) +
+                                    if (OldChip.isReady(context)) "" else
+                                        " " + stringResource(R.string.build_for_note_download, OldChip.BUNDLE_MB),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
                     OutlinedTextField(
                         value = modelName,
                         onValueChange = { editedName = it },
@@ -878,14 +912,14 @@ private fun ConvertScreen() {
                                 swap && swapSupported.isNotEmpty() -> swapKept
                                 else -> null
                             },
-                            predictionType = predictionType.takeIf { predictionTypeOverridden },
+                            predictionType = predictionType.takeIf { predictionTypeOverridden }, target = buildTarget,
                         )
                     }
 
                     Button(
                         onClick = {
                             // Not yet built on this phone (or only an older build's downloaded contexts).
-                            val missing = !SdxlVae.isReady(context)
+                            val missing = !SdxlVae.isReady(context, buildTarget)
                             if (sdxlSwapInpaint && !SdxlInpaintDiff.isReady(context)) {
                                 // Asked first: the 5.1 GB difference is the big download (the conversion
                                 // fetches the VAE too if it is missing).
@@ -931,20 +965,20 @@ private fun ConvertScreen() {
                                     ConvertService.start(
                                         context, picked!!, modelName, model = CheckpointInfo.Model.SDXL_SWAP,
                                         swapFeatures = sdxlSwapKept,
-                                        predictionType = predictionType.takeIf { predictionTypeOverridden },
+                                        predictionType = predictionType.takeIf { predictionTypeOverridden }, target = buildTarget,
                                     )
                                 } else if (swapInpaint) {
                                     ConvertService.start(
                                         context, picked!!, modelName, model = CheckpointInfo.Model.SD15_SWAP,
                                         clipSkip = clipSkip, swapFeatures = swapKept,
-                                        predictionType = predictionType.takeIf { predictionTypeOverridden },
+                                        predictionType = predictionType.takeIf { predictionTypeOverridden }, target = buildTarget,
                                     )
                                 } else {
                                     ConvertService.start(
                                         context, picked!!, modelName, loras.map { it.first to it.third },
                                         model = CheckpointInfo.Model.SD15_INPAINT, inpaintDiff = true,
                                         clipSkip = clipSkip,
-                                        predictionType = predictionType.takeIf { predictionTypeOverridden },
+                                        predictionType = predictionType.takeIf { predictionTypeOverridden }, target = buildTarget,
                                     )
                                 }
                             }) { Text(stringResource(R.string.inpaint_diff_dialog_confirm)) }
@@ -991,7 +1025,7 @@ private fun ConvertScreen() {
                                         else loras.map { it.first to it.third },
                                         model = pending,
                                         swapFeatures = if (pending == CheckpointInfo.Model.SDXL_SWAP) sdxlSwapKept else null,
-                                        predictionType = predictionType.takeIf { predictionTypeOverridden },
+                                        predictionType = predictionType.takeIf { predictionTypeOverridden }, target = buildTarget,
                                     )
                                 } else {
                                     ConvertService.downloadVae(context)
@@ -1283,6 +1317,29 @@ fun UtilityScreen() {
     val importFailedStr = stringResource(R.string.import_failed)
     val vaeImportedStr = stringResource(R.string.vae_imported)
     val cacheClearedStr = stringResource(R.string.cache_cleared)
+    val oldChipImportedStr = stringResource(R.string.oldchip_imported)
+    val oldChipScope = rememberCoroutineScope()
+    val oldChipSupported = remember { OldChip.supported(context) }
+    var oldChipReady by remember { mutableStateOf(OldChip.isReady(context)) }
+    var oldChipBusy by remember { mutableStateOf(false) }
+    // The older-chip tools from a file, while their download is not hosted (OldChip.BUNDLE_PATH)
+    // or unreachable. Only the pinned file is accepted.
+    val oldChipImport = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) oldChipScope.launch {
+            oldChipBusy = true
+            val error = try {
+                withContext(Dispatchers.IO) { OldChip.import(context, uri) }
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e.message ?: e.javaClass.simpleName
+            }
+            oldChipBusy = false
+            oldChipReady = OldChip.isReady(context)
+            Toast.makeText(context, error ?: oldChipImportedStr, Toast.LENGTH_LONG).show()
+        }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) {
@@ -1495,6 +1552,33 @@ fun UtilityScreen() {
                     }
                 ) {
                     Text(stringResource(R.string.import_vae))
+                }
+            }
+        }
+
+        if (oldChipSupported) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    stringResource(R.string.utility_oldchip_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    stringResource(R.string.utility_oldchip_desc, OldChip.BUNDLE_NAME, OldChip.BUNDLE_MB),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    stringResource(if (oldChipReady) R.string.oldchip_installed else R.string.oldchip_not_installed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                FilledTonalButton(
+                    onClick = { oldChipImport.launch("*/*") },
+                    enabled = !oldChipBusy,
+                    modifier = Modifier.padding(top = 8.dp),
+                ) {
+                    Text(stringResource(if (oldChipBusy) R.string.oldchip_importing else R.string.import_oldchip))
                 }
             }
         }

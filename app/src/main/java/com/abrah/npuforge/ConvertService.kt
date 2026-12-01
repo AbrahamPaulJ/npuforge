@@ -85,6 +85,11 @@ class ConvertService : Service() {
          * add-difference. A plain string so `adb shell am --es` can drive it.
          */
         const val EXTRA_SWAP_FEATURES = "swap_features"
+        /**
+         * Build for an older chip ([OldChip.Target.id], e.g. `v73_2mb`); absent = this phone's own
+         * arch. A plain string so `adb shell am --es` can drive it.
+         */
+        const val EXTRA_TARGET = "htp_target"
 
         private val _state = MutableStateFlow<State>(State.Idle)
         val state: StateFlow<State> = _state.asStateFlow()
@@ -105,6 +110,7 @@ class ConvertService : Service() {
             clipSkip: Int = 2,
             swapFeatures: Collection<String>? = null,
             predictionType: CheckpointInfo.PredictionType? = null,
+            target: OldChip.Target? = null,
         ) {
             val i = Intent(context, ConvertService::class.java)
                 .putExtra(EXTRA_URI, uri)
@@ -120,6 +126,7 @@ class ConvertService : Service() {
                 .putExtra(EXTRA_LORAS, loras.map { "${it.first}|${it.second}" }.toTypedArray())
             if (swapFeatures != null) i.putExtra(EXTRA_SWAP_FEATURES, swapFeatures.joinToString(","))
             if (predictionType != null) i.putExtra(EXTRA_PREDICTION_TYPE, predictionType.name)
+            if (target != null) i.putExtra(EXTRA_TARGET, target.id)
             context.startForegroundService(i)
         }
 
@@ -334,6 +341,9 @@ class ConvertService : Service() {
             runCatching { CheckpointInfo.PredictionType.valueOf(value) }.getOrNull()
         }
         val clipDirectory = CheckpointInfo.clipDirectory(model, clipSkip)
+        // Build for an older chip (OldChip): validated in the conversion, where it can fail visibly.
+        val targetId = intent?.getStringExtra(EXTRA_TARGET)?.takeIf { it.isNotBlank() }
+        val target = OldChip.Target.fromId(targetId)
         val templateDir = model.templateDirectory
         val loraSpecs: List<Pair<Uri, Float>> =
             (intent?.getStringArrayExtra(EXTRA_LORAS) ?: emptyArray()).mapNotNull { spec ->
@@ -366,6 +376,7 @@ class ConvertService : Service() {
             loraSpecs.size.takeIf { it > 0 }?.let { getString(R.string.config_loras_baked, it) },
             if (model.isSdxl) null else getString(R.string.config_clip_skip, clipSkip),
             if (requestedPredictionType == CheckpointInfo.PredictionType.V_PREDICTION) "V-pred" else null,
+            target?.let { getString(R.string.config_target, targetLabel(it)) },
         ).joinToString(" · ")
         getSystemService(NotificationManager::class.java).cancel(DONE_ID)
         val firstStage = getString(R.string.stage_import)
@@ -409,11 +420,13 @@ class ConvertService : Service() {
                     if (swapModel) {
                         diagnostic.record("Swap features supported=$swapSupported kept=$swapKept drop=[$swapDrop]")
                     }
+                    diagnostic.record("Build for=${target?.id ?: "this phone (${Build.SOC_MODEL})"}")
                     work.deleteRecursively()
                     work.mkdirs()
                     diagnostic.record("Conversion workspace: ${work.absolutePath}")
                     steps = (if (model.isSdxl) 6 else 10) + loraSpecs.size +
-                        (if (inpaintDiff || swapInpaint) 1 else 0)
+                        (if (inpaintDiff || swapInpaint) 1 else 0) +
+                        (if (target != null && !OldChip.isReady(this@ConvertService)) 1 else 0)
                     step = 0
 
                     step++
@@ -429,6 +442,21 @@ class ConvertService : Service() {
                         throw Converter.Failure(
                             "SDXL needs Snapdragon 8 Gen 3 or newer. This phone (8 Gen 1) can convert SD1.5 models.",
                         )
+                    }
+                    if (targetId != null) {
+                        val offered = OldChip.offered(this@ConvertService)
+                        when {
+                            target == null -> throw Converter.Failure("Unknown chip target \"$targetId\".")
+                            target !in offered -> throw Converter.Failure(
+                                "This phone (${Build.SOC_MODEL}) cannot build for ${targetLabel(target)}: it builds " +
+                                    "only for chips older than its own" +
+                                    (if (offered.isEmpty()) ", and this build or phone does not support it." else "."),
+                            )
+                            model.isSdxl && !OldChip.allowsSdxl(target) -> throw Converter.Failure(
+                                "Builds of SDXL models for older chips are not available yet; " +
+                                    "${targetLabel(target)} can take SD1.5 models.",
+                            )
+                        }
                     }
                     if (model == CheckpointInfo.Model.SD15_SWAP && loraSpecs.isNotEmpty()) {
                         // Baking is the v1 route; Swap takes its LoRAs per render. Their text-encoder
@@ -471,6 +499,15 @@ class ConvertService : Service() {
 
                     val componentFiles = File(work, "components").apply { mkdirs() }
 
+                    if (target != null && !OldChip.isReady(this@ConvertService)) {
+                        step++
+                        post(getString(R.string.stage_oldchip_download))
+                        OldChip.ensure(this@ConvertService) {
+                            post(getString(R.string.stage_oldchip_download), it)
+                        }
+                        diagnostic.record("Older-chip tools installed: ${OldChip.bundleKey}")
+                    }
+
                     step++
                     post(getString(R.string.stage_clip))
                     // Text-encoder LoRA modules are merged here; UNet modules at the weight stage.
@@ -481,15 +518,17 @@ class ConvertService : Service() {
                         logLine(getString(R.string.stage_clip), it)
                     }
                     if (model.isSdxl) {
-                        // Built once on this phone for its own arch, then reused (SdxlVae).
-                        if (!SdxlVae.isReady(this@ConvertService)) steps += SdxlVae.BUILD_STEPS
+                        // Built once on this phone for its own arch (or once per older-chip target),
+                        // then reused (SdxlVae).
+                        if (!SdxlVae.isReady(this@ConvertService, target)) steps += SdxlVae.BUILD_STEPS
                         SdxlVae.ensure(
                             this@ConvertService, work, diagnostic,
                             onStep = { step++; post(vaeStageName(it)) },
                             onDetail = { s, line -> logLine(vaeStageName(s), line) },
+                            target = target,
                         )
                         for (name in SdxlVae.FILES) {
-                            File(SdxlVae.dir(this@ConvertService), name)
+                            File(SdxlVae.dir(this@ConvertService, target), name)
                                 .copyTo(File(componentFiles, name), overwrite = true)
                         }
                     } else {
@@ -510,6 +549,7 @@ class ConvertService : Service() {
                             post(getString(compileStage))
                             val output = Converter.stageCompile(
                                 this@ConvertService, componentPack, componentWork, model, diagnostic, component,
+                                target = target,
                             ) { logLine(getString(compileStage), it) }
                             if (!output.renameTo(File(componentFiles, "$component.bin"))) {
                                 throw Converter.Failure("could not retain $component.bin")
@@ -559,7 +599,7 @@ class ConvertService : Service() {
                     step++
                     post(getString(R.string.stage_compile))
                     val unet = Converter.stageCompile(
-                        this@ConvertService, pack, work, model, diagnostic, tplDrop = swapDrop,
+                        this@ConvertService, pack, work, model, diagnostic, tplDrop = swapDrop, target = target,
                     ) {
                         logLine(getString(R.string.stage_compile), it)
                     }
@@ -567,9 +607,11 @@ class ConvertService : Service() {
 
                     step++
                     post(getString(R.string.stage_assemble))
+                    // A build for an older chip says so in its name too (`_v73`), not only in the manifest.
+                    val exportName = target?.let { t -> if (name.endsWith("_${t.id}")) name else "${name}_${t.id}" } ?: name
                     val where = Converter.assemble(
-                        this@ConvertService, unet, name, model, componentFiles, swapFeatures = swapKept,
-                        predictionType = predictionType,
+                        this@ConvertService, unet, exportName, model, componentFiles, swapFeatures = swapKept,
+                        predictionType = predictionType, target = target,
                     ) { f ->
                         post(getString(R.string.stage_assemble), f)
                     }
@@ -612,6 +654,8 @@ class ConvertService : Service() {
         }
         return START_NOT_STICKY
     }
+
+    private fun targetLabel(t: OldChip.Target): String = getString(t.labelRes)
 
     private fun featureLabel(id: String): String = when (id) {
         "lora" -> getString(R.string.swap_feature_lora)

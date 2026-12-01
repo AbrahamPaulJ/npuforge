@@ -16,6 +16,7 @@ Artifact boundaries
 | SD1.5 Swap template (template_swap/) | Only sources.txt, htp_config*.json and lora_targets.json tracked; built into the APK | Same non-commercial provenance as section 2 (DreamShaper-authored, LoRA/ControlNet inputs added); see docs/SD15-LORA-CN-TEMPLATE.md |
 | SD1.5 inpainting difference | Downloaded on demand; not in the repository | CreativeML OpenRAIL-M; see section 5 |
 | SDXL VAE source weights | Downloaded on demand from madebyollin/sdxl-vae-fp16-fix, compiled on the phone | MIT; see section 5 |
+| Older-chip tools bundle (box64, glibc, QAIRT x86 files) | Built by tools/oldchip_bundle.sh; not in the repository; not hosted yet | Mixed; see section 6 |
 | Qualcomm QAIRT/QNN runtime and compiler files | Excluded | Supplied under Qualcomm's applicable SDK terms |
 | Generated libqnn_model.so libraries and component assets | Excluded | Generated locally; not relicensed by this repository |
 | User checkpoints and LoRAs | Excluded | Respective model/adapter licenses |
@@ -107,6 +108,40 @@ or the independent mirror hf-mirror.com, and can instead be imported from a file
   user's phone. Versions up to 1.0.12 instead downloaded precompiled contexts from
   Mr-J-369/Fancy-AI (that repository's terms; also derived from fp16-fix); a
   user may still import such a zip in the Utility tab.
+
+6. Older-chip tools bundle
+--------------------------
+
+Building for an older chip (docs/LIMITS.md, "Builds for older chips") needs
+npuforge-oldchip-1.zip, made by tools/oldchip_bundle.sh. It is not part of the
+APK or the repository and is not hosted yet; the app downloads it on demand once
+a location is set, or imports a copy. Its manifest.json lists every file with
+its SHA-256 and package version, and its licenses/ folder holds each package's
+copyright file. Contents:
+
+- box64 0.4.3 (Debian package box64_0.4.3-3+dfsg-1, arm64): MIT.
+- GNU C Library 2.39 (Ubuntu package libc6 2.39-0ubuntu8.12, arm64): LGPL-2.1
+  or later. libc.so.6 and ld-linux-aarch64.so.1 are modified (the
+  set_robust_list and rseq system calls return ENOSYS; the patch program is
+  tools/oldchip_glibc_patch.py, also in the bundle). Distributing the bundle
+  carries the LGPL source obligation: the corresponding source is Ubuntu's
+  glibc 2.39-0ubuntu8.12 source package plus that patch, and the bundle's
+  README.txt carries a written offer to provide it for three years.
+- x86_64 runtime libraries from Ubuntu 24.04 (amd64), run under box64:
+  libc6 2.39-0ubuntu8.9 (LGPL-2.1 or later, unmodified; same source
+  obligation), libstdc++6, libgcc-s1 and libatomic1 14.2.0 (GPL-3.0 with the
+  GCC Runtime Library Exception), libc++1-18, libc++abi1-18 and libunwind-18
+  18.1.3 (Apache-2.0 with LLVM exceptions).
+- Qualcomm QAIRT 2.50.0.260828 x86_64 files: qnn-context-binary-generator,
+  libQnnHtp.so, libQnnHtpNetRunExtensions.so and libQnnSystem.so, with
+  QAIRT's LICENSE.pdf. Section 1 applies: permission to redistribute QAIRT
+  files has not been established by this project, and that covers these x86
+  files too. Hosting the bundle publicly redistributes them.
+- libgraphrec_replay_x86.so, built from native/graphrec: MIT (this repository),
+  linked against QAIRT headers.
+
+The app ships libulexec.so (native/ulexec, MIT) and libgraphrec_record.so
+(native/graphrec, MIT) in the APK for this feature.
 
 The SD1.5 inpaint template was calibrated on Lykon's DreamShaper 8 Inpainting
 (CreativeML OpenRAIL-M) and exported through the same Local Dream path as the

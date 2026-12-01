@@ -149,7 +149,8 @@ object Converter {
      * `schema` 2 adds, beside v1's `template` and `features`: `producer`, `family` (sd15 | sdxl),
      * `kind` (plain | inpaint | swap), `prediction` (eps | v), `text_tokens`, `size` (the square
      * render), `soc` (the chip the context was compiled on -- on-phone compiles target the device's
-     * own arch) and `detail` (per kept feature, [featureDetail]).
+     * own arch), `target` (only in a build for an older chip, [OldChip]: the arch, QNN SoC model
+     * and VTCM the contexts were compiled for) and `detail` (per kept feature, [featureDetail]).
      *
      * ⚠⚠ `features` is the LAST key and nothing after it may quote a feature name: Nightmare's
      * backend (patch 020) looks for `"inp"` ANYWHERE after `"features"`. `detail` therefore comes
@@ -163,6 +164,7 @@ object Converter {
         prediction: CheckpointInfo.PredictionType,
         producer: String,
         soc: String,
+        target: OldChip.Target? = null,
     ): String {
         val family = when (model) {
             CheckpointInfo.Model.SDXL, CheckpointInfo.Model.SDXL_SWAP -> "sdxl"
@@ -180,6 +182,10 @@ object Converter {
             "\"family\":\"$family\",\"kind\":\"$kind\"," +
             "\"prediction\":\"${if (prediction == CheckpointInfo.PredictionType.V_PREDICTION) "v" else "eps"}\"," +
             "\"text_tokens\":$textTokens,\"size\":${if (family == "sdxl") 1024 else 512},\"soc\":${q(soc)}," +
+            (target?.let {
+                "\"target\":{\"id\":\"${it.id}\",\"dsp_arch\":\"v${it.arch}\",\"soc_model\":${it.socModel}," +
+                    "\"vtcm_mb\":${it.vtcmMb}},"
+            } ?: "") +
             "\"detail\":{${detail.joinToString(",")}}," +
             "\"features\":[" + features.joinToString(",") { "\"$it\"" } + "]}"
     }
@@ -392,8 +398,10 @@ object Converter {
         report: ConversionReport,
         component: String = "unet",
         tplDrop: String = "",
+        target: OldChip.Target? = null,
         onLine: (String) -> Unit = {},
     ): File {
+        if (target != null) return stageCompileForTarget(context, pack, work, report, component, tplDrop, target, onLine)
         // ⚠⚠ THE DSP AND THE CPU NEED THE LIBRARIES IN DIFFERENT PLACES.
         //
         // Measured the hard way, one location at a time:
@@ -487,6 +495,85 @@ object Converter {
     }
 
     /**
+     * Stage 2 for an OLDER chip ([OldChip]): record the template lib with the pack, then compile
+     * the recording with QAIRT's x86 generator under box64 for [target]'s arch, SoC model and
+     * VTCM. Same graph options (O, finalize settings) as the template's own `htp_config.json`.
+     * No DSP is involved, and the storage-backed allocator does not apply (it is a bionic preload).
+     */
+    private suspend fun stageCompileForTarget(
+        context: Context,
+        pack: File,
+        work: File,
+        report: ConversionReport,
+        component: String,
+        tplDrop: String,
+        target: OldChip.Target,
+        onLine: (String) -> Unit,
+    ): File {
+        val libs = File(context.applicationInfo.nativeLibraryDir)
+        val bundle = OldChip.dir(context)
+        if (!OldChip.isReady(context)) throw Failure("the older-chip tools are not installed")
+        val tpl = File(work, "template")
+        val outDir = File(work, "out").apply { mkdirs() }
+        val cfg = File(work, "htp_config_${target.id}.json")
+        cfg.writeText(OldChip.targetConfig(File(tpl, "htp_config.json").readText(), target))
+        report.record("QNN graph configuration for ${target.id} (${cfg.name}): ${cfg.readText()}")
+        val backend = File(work, "htp_backend_${target.id}.json")
+        backend.writeText(
+            """{"backend_extensions":{"shared_library_path":""" +
+                """"${File(bundle, "xlib/libQnnHtpNetRunExtensions.so").absolutePath}",""" +
+                """"config_file_path":"${cfg.absolutePath}"}}"""
+        )
+        val recording = File(work, "$component.qgr")
+        try {
+            run(
+                OldChip.recordCommand(libs, File(tpl, "libqnn_model.so"), recording),
+                buildMap {
+                    // The template lib's own dependencies resolve as under the ARM generator.
+                    put("LD_LIBRARY_PATH", "${libs.absolutePath}:/system/lib64")
+                    put("QNN_TPL_PACK", pack.absolutePath)
+                    if (tplDrop.isNotEmpty()) put("QNN_TPL_DROP", tplDrop)
+                },
+                work, report, onLine,
+            )
+            if (!recording.isFile || recording.length() == 0L) throw Failure("the recorder produced no $component.qgr")
+            // The recording holds the weights now; free the pack's storage before the compile.
+            pack.delete()
+            run(
+                OldChip.generatorCommand(
+                    libs, bundle,
+                    listOf(
+                        "--model", File(bundle, "xlib/libgraphrec_replay_x86.so").absolutePath,
+                        "--backend", File(bundle, "xlib/libQnnHtp.so").absolutePath,
+                        "--output_dir", outDir.absolutePath,
+                        "--binary_file", component,
+                        "--config_file", backend.absolutePath,
+                        "--log_level", "info",
+                    ),
+                ),
+                OldChip.generatorEnv(bundle, work, recording),
+                work, report, onLine,
+            )
+        } catch (e: Failure) {
+            // ⚠ The x86 compiler knows each SoC's FP16 support: for one without it (SM8635 = 68,
+            // SM8735) the FP16 VAE graphs fail validation at their float32 -> float16 Convert node.
+            if ("FLOAT_16" in e.log && "validate" in e.log) {
+                throw Failure(
+                    "QAIRT's compiler reports no fp16 support for ${target.id} (SoC model ${target.socModel}), " +
+                        "which the $component graph needs; this target cannot take this model.",
+                    e.log,
+                )
+            }
+            throw e
+        } finally {
+            recording.delete()
+        }
+        val output = File(outDir, "$component.bin")
+        if (!output.isFile || output.length() == 0L) throw Failure("the generator produced no $component.bin")
+        return output
+    }
+
+    /**
      * `--lora <path>:<strength>` per adapter, in order, for both `tplconv` (UNet modules) and
      * `componentconv` (text-encoder modules). Each tool merges its own half of the same files.
      */
@@ -537,6 +624,7 @@ object Converter {
         components: File,
         swapFeatures: Collection<String>? = null,
         predictionType: CheckpointInfo.PredictionType = CheckpointInfo.PredictionType.EPSILON,
+        target: OldChip.Target? = null,
         onFile: (String) -> Unit,
     ): String {
         // One zip, not seven loose files: it is what a generator's import
@@ -633,7 +721,7 @@ object Converter {
                         mapOf(
                             SWAP_FEATURES_MARKER to manifestJson(
                                 model, swapFeatures.orEmpty(), swapTemplate.first, swapTemplate.second,
-                                predictionType, producer, Build.SOC_MODEL,
+                                predictionType, producer, Build.SOC_MODEL, target,
                             ),
                         )
                     }

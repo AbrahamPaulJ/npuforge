@@ -143,4 +143,22 @@ If the download keeps stopping, download sd15inp_diff_f16.safetensors from huggi
     <string name="config_no_features">no features</string>
     <string name="config_loras_baked">LoRAs baked in: %1$d</string>
     <string name="config_clip_skip">clip skip %1$d</string>
+    <string name="build_for_label">Build for</string>
+    <string name="build_for_this_phone">This phone (v%1$d)</string>
+    <string name="build_for_v75">v75 (8 Gen 3)</string>
+    <string name="build_for_v73">v73, 8 MB (8 Gen 2)</string>
+    <string name="build_for_v73_2mb">v73, 2 MB (8s Gen 3)</string>
+    <string name="build_for_v69">v69 (8 Gen 1)</string>
+    <string name="build_for_note_phone">Compiled for this phone\'s chip. The export also runs on newer chips, not on older ones.</string>
+    <string name="build_for_note_target">Compiled for an older chip with Qualcomm\'s PC compiler, run here under x86 emulation: slower than a normal conversion and about 0.5 GB more memory. The export runs on that chip and on newer ones.</string>
+    <string name="build_for_note_download">Needs the older-chip tools, a one-time %1$d MB download.</string>
+    <string name="config_target">for %1$s</string>
+    <string name="stage_oldchip_download">Downloading the older-chip tools…</string>
+    <string name="utility_oldchip_title">Older-chip tools</string>
+    <string name="utility_oldchip_desc">Building for an older chip needs %1$s (%2$d MB), downloaded on first use. If the download does not work, get the file another way and import it here.</string>
+    <string name="oldchip_installed">Installed.</string>
+    <string name="oldchip_not_installed">Not installed.</string>
+    <string name="import_oldchip">Import older-chip tools</string>
+    <string name="oldchip_importing">Importing…</string>
+    <string name="oldchip_imported">Older-chip tools installed.</string>
 </resources>
