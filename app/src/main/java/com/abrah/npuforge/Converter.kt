@@ -10,6 +10,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import java.io.File
+import java.io.OutputStream
+import java.security.MessageDigest
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -70,6 +72,8 @@ object Converter {
     const val SWAP_FEATURES_MARKER = "swap_features.json"
     /** LocalDream/Nightmare marker: launch the backend with `--use_v_pred`. */
     const val V_PRED_MARKER = "V_PRED"
+    /** Per-model render defaults read by Nightmare and Local Dream ([SpeedLora.configJson]). */
+    const val SPEED_CONFIG = "config.json"
 
     internal fun predictionMarkers(type: CheckpointInfo.PredictionType): Map<String, String> =
         if (type == CheckpointInfo.PredictionType.V_PREDICTION) mapOf(V_PRED_MARKER to "")
@@ -155,6 +159,10 @@ object Converter {
      * of unet.bin in the zip, [stageExtraSizes]) and `long_prompt` (`{"text_tokens":231,"chunk":77,
      * "patch":"231_masked.patch","mask":"encoder_attention_mask"}`, [stageLongPromptPatch]); each
      * key is absent when the export has no such patch, and `text_tokens` stays unet.bin's 77.
+     * `baked_loras` (absent when none): each LoRA merged into the weights at conversion, as
+     * `{"name","strength","sha256"}` (`sha256`: the file's first 10 hex digits, CivitAI's AutoV2)
+     * plus `"speed"` (the [SpeedLora.Recipe] kind, e.g. `dmd2`) for a recognised speed LoRA, whose
+     * settings the export's `config.json` then carries ([SpeedLora.configJson]).
      *
      * ⚠⚠ `features` is the LAST key and nothing after it may quote a feature name: Nightmare's
      * backend (patch 020) looks for `"inp"` ANYWHERE after `"features"`. `detail` therefore comes
@@ -173,6 +181,8 @@ object Converter {
         sizes: List<String> = emptyList(),
         /** A 77-token UNet that also carries the masked 231-token graph as a patch ([stageLongPromptPatch]). */
         longPromptPatch: String? = null,
+        /** LoRAs merged into this export's weights ([SpeedLora.Baked]), in conversion order. */
+        bakedLoras: List<SpeedLora.Baked> = emptyList(),
     ): String {
         val family = when (model) {
             CheckpointInfo.Model.SDXL, CheckpointInfo.Model.SDXL_SWAP -> "sdxl"
@@ -197,6 +207,10 @@ object Converter {
                 "\"long_prompt\":{\"text_tokens\":$LONG_PROMPT_TOKENS,\"chunk\":77,\"patch\":${q(it)}," +
                     "\"mask\":\"encoder_attention_mask\"},"
             } ?: "") +
+            (if (bakedLoras.isNotEmpty()) "\"baked_loras\":[" + bakedLoras.joinToString(",") { b ->
+                "{\"name\":${q(b.name)},\"strength\":${b.strength},\"sha256\":${q(b.sha256)}" +
+                    (b.recipe?.let { ",\"speed\":${q(it.kind)}" } ?: "") + "}"
+            } + "]," else "") +
             (target?.let {
                 "\"target\":{\"id\":\"${it.id}\",\"dsp_arch\":\"v${it.arch}\",\"soc_model\":${it.socModel}," +
                     "\"vtcm_mb\":${it.vtcmMb}},"
@@ -205,8 +219,13 @@ object Converter {
             "\"features\":[" + features.joinToString(",") { "\"$it\"" } + "]}"
     }
 
-    /** Copies checkpoint or LoRA data into this conversion's work directory. */
-    suspend fun importFile(context: Context, uri: Uri, dst: File, onBytes: (Long) -> Unit): File {
+    /**
+     * Copies checkpoint or LoRA data into this conversion's work directory; [digest], when given,
+     * hashes the bytes on the way (a baked LoRA's SHA-256 for the manifest, at no extra read).
+     */
+    suspend fun importFile(
+        context: Context, uri: Uri, dst: File, digest: MessageDigest? = null, onBytes: (Long) -> Unit,
+    ): File {
         context.contentResolver.openInputStream(uri)!!.use { input ->
             dst.outputStream().use { out ->
                 val buf = ByteArray(1 shl 20)
@@ -216,6 +235,7 @@ object Converter {
                     val n = input.read(buf)
                     if (n <= 0) break
                     out.write(buf, 0, n)
+                    digest?.update(buf, 0, n)
                     total += n
                     onBytes(total)
                 }
@@ -710,11 +730,34 @@ object Converter {
                     e.log,
                 )
             }
+            deviceCreationFailure(e.log, Build.SOC_MODEL, e.message.orEmpty())?.let { throw Failure(it, e.log) }
             throw e
         }
         val output = File(outDir, "$component.bin")
         if (!output.isFile || output.length() == 0L) throw Failure("the generator produced no $component.bin")
         return output
+    }
+
+    /**
+     * A readable failure for the generator's "Device Creation failure", or null when [log] does not
+     * contain it. QNN could not open the phone's HTP at all: an NPU older than this app supports
+     * (an SM8350 / Snapdragon 888 failed this way, field report 2026-11-30), or the vendor DSP
+     * libraries missing or unreadable for apps (docs/ANDROID.md lists four such causes). [raw] is
+     * the original failure (`libqnncontextgen.so failed (rc 11)`), kept at the end; the caller keeps
+     * the tool log beside it.
+     */
+    internal fun deviceCreationFailure(log: String, socModel: String, raw: String): String? {
+        if ("Device Creation failure" !in log) return null
+        val old = OldChip.unsupportedChip(socModel)
+        val chip = old?.label ?: socModel.ifBlank { "unknown chip" }
+        val cause = if (old != null) {
+            "this chip's NPU is older than conversion supports (a Snapdragon 8 Gen 1 or newer NPU is needed)."
+        } else {
+            "likely an NPU this app does not support (conversion needs a Snapdragon 8 Gen 1 or newer NPU), " +
+                "or vendor DSP libraries that are missing on this phone or not readable by apps."
+        }
+        return "The compiler could not open this phone's NPU ($chip): $cause " +
+            "Tool output: \"Device Creation failure\"" + (if (raw.isNotBlank()) "; $raw." else ".")
     }
 
     /**
@@ -843,6 +886,208 @@ object Converter {
         assets.deleteRecursively()
     }
 
+    /**
+     * How an export lands in `Download/npuforge` (the tester request of 2026-09-27/28: "an option
+     * to not zip"). Both hold the same files and markers.
+     *
+     * - [ZIP], the default: `<name>.zip`, stored without compression. What Nightmare Mobile's and
+     *   Local Dream's import buttons take (both pick ONE file; neither picks a folder).
+     * - [FOLDER]: `<name>/` holding the files themselves. Nightmare reads such a folder once it is
+     *   moved into its models folder (`Download/Nightmare/models/`, its Settings, Models folder:
+     *   `CustomModels.scan` classifies it by `clip_v2.mnn` / the `SDXL` marker, as a zip import
+     *   would after unpacking). A move within Downloads costs no space, where importing a zip
+     *   needs room for the zip AND its unpacked copy. ⚠ Local Dream lists a folder in its models
+     *   directory only with a marker: `SDXL` (written here) or `npucustom`, which an SD1.5 export
+     *   does not carry (its zip import writes it), so SD1.5 folders are for Nightmare.
+     */
+    enum class ExportFormat(val id: String) {
+        ZIP("zip"),
+        FOLDER("folder");
+
+        companion object {
+            /** The intent extra and saved UI state; anything else is the default, [ZIP]. */
+            fun fromId(id: String?): ExportFormat = entries.firstOrNull { it.id == id } ?: ZIP
+        }
+    }
+
+    /**
+     * The first of `name`, `name_2`, `name_3`... that [taken] says is free: a folder export never
+     * writes into an existing folder, where MediaStore would rename every clashing file
+     * (`unet (1).bin`) and the importer would not find them.
+     */
+    internal fun freeFolderName(name: String, taken: (String) -> Boolean): String =
+        generateSequence(1) { it + 1 }.map { if (it == 1) name else "${name}_$it" }.first { !taken(it) }
+
+    /** One export destination: a zip's entries or a folder's files, written one at a time. */
+    internal interface ExportSink {
+        /** Writes the entry [name] through [write]. ⚠ [write] must not close the stream it gets. */
+        suspend fun entry(name: String, write: suspend (OutputStream) -> Unit)
+    }
+
+    /**
+     * The export's content, the same for every [ExportFormat]: [markers] (small text entries) first,
+     * then [files], each source deleted as soon as the export holds it. That keeps peak storage near
+     * one copy of the model instead of two; a failure after a delete loses the conversion, which
+     * the work-directory cleanup would have discarded anyway.
+     */
+    internal suspend fun writeExport(
+        sink: ExportSink,
+        markers: Map<String, String>,
+        files: List<Pair<File, String>>,
+        onFile: (String) -> Unit,
+    ) {
+        for ((entryName, text) in markers) {
+            sink.entry(entryName) { it.write(text.toByteArray(Charsets.UTF_8)) }
+        }
+        for ((src, entryName) in files) {
+            onFile(entryName)
+            sink.entry(entryName) { out ->
+                src.inputStream().use { input ->
+                    val buffer = ByteArray(1 shl 20)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        out.write(buffer, 0, count)
+                    }
+                }
+            }
+            src.delete()
+        }
+    }
+
+    private class ZipSink(private val zip: ZipOutputStream) : ExportSink {
+        override suspend fun entry(name: String, write: suspend (OutputStream) -> Unit) {
+            zip.putNextEntry(ZipEntry(name))
+            write(zip)
+            zip.closeEntry()
+        }
+    }
+
+    /**
+     * Files in `Download/npuforge/<folder>/`, through MediaStore as the zip is (no storage
+     * permission). Each stays pending (hidden, and removed by the system if the app dies) until
+     * [publish]; [discard] deletes them after a failure.
+     */
+    private class FolderSink(private val context: Context, private val relativePath: String) : ExportSink {
+        private val written = mutableListOf<Uri>()
+
+        override suspend fun entry(name: String, write: suspend (OutputStream) -> Unit) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, name)
+                // ⚠ octet-stream for every file: MediaStore keeps the given name with it, where a
+                // specific type can get an extension appended. Markers have none (`SDXL`, `V_PRED`).
+                put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+                put(MediaStore.Downloads.RELATIVE_PATH, relativePath)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw Failure("could not create $name in $relativePath")
+            written += uri
+            val actual = context.contentResolver.query(
+                uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null,
+            )?.use { if (it.moveToFirst()) it.getString(0) else null }
+            if (actual != name) throw Failure("$relativePath already holds a file named $name; choose another name")
+            context.contentResolver.openOutputStream(uri)?.use { raw ->
+                val out = raw.buffered(1 shl 20)
+                write(out)
+                out.flush()
+            } ?: throw Failure("could not open $name for writing")
+        }
+
+        fun publish() {
+            val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+            for (uri in written) context.contentResolver.update(uri, done, null, null)
+        }
+
+        fun discard() {
+            for (uri in written) runCatching { context.contentResolver.delete(uri, null, null) }
+        }
+    }
+
+    /**
+     * The marker entries of an export: family markers, the manifest ([manifestJson]), `V_PRED`, and
+     * `config.json` when a baked speed LoRA calls for its own sampler, steps and CFG
+     * ([SpeedLora.exportRecipe]). Nightmare reads `config.json` at import and scan
+     * (`CustomModels.Config.read`: `default_scheduler`, `default_steps`, `default_cfg`, Local
+     * Dream's keys); without one it opens an export at DPM++ 2M, 20 steps, CFG 7.5.
+     */
+    private fun exportMarkers(
+        context: Context,
+        model: CheckpointInfo.Model,
+        swapFeatures: Collection<String>?,
+        predictionType: CheckpointInfo.PredictionType,
+        target: OldChip.Target?,
+        sizes: List<String>,
+        longPromptPatch: String?,
+        bakedLoras: List<SpeedLora.Baked>,
+    ): Map<String, String> {
+        // Family markers read by the importing app. `INPAINT` is not an
+        // upstream Local Dream name: it tells Nightmare Mobile to launch
+        // the 9-channel inpaint pipeline for this SD1.5 folder.
+        // `lora_targets.json` is both the Swap marker and the data a
+        // LoRA packer needs: the order of the UNet's 160 LoRA inputs.
+        val familyMarkers = when (model) {
+            CheckpointInfo.Model.SDXL -> mapOf("SDXL" to "", "qnn_context.txt" to "231_masked_v1")
+            // SDXL Swap v2 reads a 462-token prompt (6 chunks) whatever is kept, so every
+            // export carries `qnn_context.txt` = `462_masked_v1`, the Swap marker
+            // (`lora_targets.json`, which also identifies a Swap folder) and the features
+            // marker naming `sdxl_swap_v2`: only an importer with SDXL Swap v2 support
+            // renders it. IP / conv target lists come with their features.
+            CheckpointInfo.Model.SDXL_SWAP -> {
+                val (tplName, tokens) = sdxlSwapTemplate(context)
+                val kept = swapFeatures.orEmpty()
+                mapOf("SDXL" to "", "qnn_context.txt" to "${tokens}_masked_v1") +
+                    (listOf(SWAP_MARKER) + (if ("ip" in kept) listOf(IP_MARKER) else emptyList()) +
+                        (if ("conv" in kept) listOf("conv_targets.json") else emptyList()))
+                        .associateWith { m ->
+                            context.assets.open("${model.templateDirectory}/$m")
+                                .use { it.readBytes().toString(Charsets.UTF_8) }
+                        } + mapOf(SWAP_FEATURES_MARKER to swapFeaturesJson(kept, tplName))
+            }
+            CheckpointInfo.Model.SD15_INPAINT -> mapOf("INPAINT" to "")
+            // `ip_targets.json` (Swap v2): the template takes IP-Adapter K/V
+            // inputs; Nightmare offers a reference picture only when it is here.
+            // Swap v3: `swap_features.json` names what this UNet kept, and a
+            // dropped IP-Adapter drops its marker too. `lora_targets.json` stays
+            // either way -- it is what identifies a Swap model.
+            CheckpointInfo.Model.SD15_SWAP -> (listOf(SWAP_MARKER) +
+                (if (swapFeatures == null || "ip" in swapFeatures) listOf(IP_MARKER) else emptyList())
+                ).mapNotNull { m ->
+                runCatching {
+                    context.assets.open("${model.templateDirectory}/$m")
+                        .use { it.readBytes().toString(Charsets.UTF_8) }
+                }.getOrNull()?.let { m to it }
+            }.toMap().also { require(SWAP_MARKER in it) { "template_swap has no $SWAP_MARKER" } } +
+                (swapFeatures?.let { mapOf(SWAP_FEATURES_MARKER to swapFeaturesJson(it)) } ?: emptyMap())
+            CheckpointInfo.Model.SD15 -> emptyMap()
+        }
+        // ⭐ The manifest for EVERY export ([manifestJson]); a Swap export's v1 list is
+        // replaced by it. ⚠ An SD1.5 Swap export from a template that cannot drop features
+        // (v2, `swapFeatures` null) keeps writing none, as before: it would have to guess.
+        val manifest = if (model == CheckpointInfo.Model.SD15_SWAP && swapFeatures == null) {
+            emptyMap()
+        } else {
+            val swapTemplate = when (model) {
+                CheckpointInfo.Model.SDXL_SWAP -> sdxlSwapTemplate(context)
+                CheckpointInfo.Model.SD15_SWAP -> "swap_v3" to 77
+                CheckpointInfo.Model.SDXL -> model.templateDirectory to 231
+                else -> model.templateDirectory to 77
+            }
+            val producer = "npuforge " + runCatching {
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            }.getOrNull().orEmpty()
+            mapOf(
+                SWAP_FEATURES_MARKER to manifestJson(
+                    model, swapFeatures.orEmpty(), swapTemplate.first, swapTemplate.second,
+                    predictionType, producer, Build.SOC_MODEL, target, sizes, longPromptPatch, bakedLoras,
+                ),
+            )
+        }
+        val config = SpeedLora.exportRecipe(bakedLoras)?.let { mapOf(SPEED_CONFIG to SpeedLora.configJson(it)) }
+        return familyMarkers + manifest + predictionMarkers(predictionType) + config.orEmpty()
+    }
+
     /** Packages the selected component directory without substituting weights. */
     suspend fun assemble(
         context: Context,
@@ -855,12 +1100,15 @@ object Converter {
         target: OldChip.Target? = null,
         /** `<W>x<H>.patch` resolution patches and the long-prompt patch, entry name last. */
         extraFiles: List<Pair<File, String>> = emptyList(),
+        format: ExportFormat = ExportFormat.ZIP,
+        /** The LoRAs merged into the weights, for the manifest and a speed LoRA's `config.json`. */
+        bakedLoras: List<SpeedLora.Baked> = emptyList(),
         onFile: (String) -> Unit,
     ): String {
-        // One zip, not seven loose files: it is what a generator's import
-        // expects, and seven 150-900 MB files strewn through Downloads is
+        // One zip by default, not seven loose files: it is what a generator's
+        // import expects, and seven 150-900 MB files strewn through Downloads is
         // nobody's idea of a result. Entry names are flat basenames because
-        // that is what importers key on.
+        // that is what importers key on; a folder export uses the same names.
         val files = listOf(unet to "unet.bin") +
             model.components.map { File(components, it) to it } + extraFiles
         val (sizes, longPromptPatch) = variantEntries(extraFiles.map { it.second })
@@ -869,7 +1117,20 @@ object Converter {
                 throw Failure("missing converted component: $entryName")
             }
         }
+        val markers = exportMarkers(context, model, swapFeatures, predictionType, target, sizes, longPromptPatch, bakedLoras)
+        return when (format) {
+            ExportFormat.ZIP -> assembleZip(context, name, markers, files, onFile)
+            ExportFormat.FOLDER -> assembleFolder(context, name, markers, files, onFile)
+        }
+    }
 
+    private suspend fun assembleZip(
+        context: Context,
+        name: String,
+        markers: Map<String, String>,
+        files: List<Pair<File, String>>,
+        onFile: (String) -> Unit,
+    ): String {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, "$name.zip")
             put(MediaStore.Downloads.MIME_TYPE, "application/zip")
@@ -894,93 +1155,7 @@ object Converter {
                     // context binaries -- deflate saves almost nothing and would
                     // add a minute of CPU to a 1.27 GB archive on a phone.
                     zip.setLevel(Deflater.NO_COMPRESSION)
-                    // Family markers read by the importing app. `INPAINT` is not an
-                    // upstream Local Dream name: it tells Nightmare Mobile to launch
-                    // the 9-channel inpaint pipeline for this SD1.5 folder.
-                    // `lora_targets.json` is both the Swap marker and the data a
-                    // LoRA packer needs: the order of the UNet's 160 LoRA inputs.
-                    val familyMarkers = when (model) {
-                        CheckpointInfo.Model.SDXL -> mapOf("SDXL" to "", "qnn_context.txt" to "231_masked_v1")
-                        // SDXL Swap v2 reads a 462-token prompt (6 chunks) whatever is kept, so every
-                        // export carries `qnn_context.txt` = `462_masked_v1`, the Swap marker
-                        // (`lora_targets.json`, which also identifies a Swap folder) and the features
-                        // marker naming `sdxl_swap_v2`: only an importer with SDXL Swap v2 support
-                        // renders it. IP / conv target lists come with their features.
-                        CheckpointInfo.Model.SDXL_SWAP -> {
-                            val (tplName, tokens) = sdxlSwapTemplate(context)
-                            val kept = swapFeatures.orEmpty()
-                            mapOf("SDXL" to "", "qnn_context.txt" to "${tokens}_masked_v1") +
-                                (listOf(SWAP_MARKER) + (if ("ip" in kept) listOf(IP_MARKER) else emptyList()) +
-                                    (if ("conv" in kept) listOf("conv_targets.json") else emptyList()))
-                                    .associateWith { m ->
-                                        context.assets.open("${model.templateDirectory}/$m")
-                                            .use { it.readBytes().toString(Charsets.UTF_8) }
-                                    } + mapOf(SWAP_FEATURES_MARKER to swapFeaturesJson(kept, tplName))
-                        }
-                        CheckpointInfo.Model.SD15_INPAINT -> mapOf("INPAINT" to "")
-                        // `ip_targets.json` (Swap v2): the template takes IP-Adapter K/V
-                        // inputs; Nightmare offers a reference picture only when it is here.
-                        // Swap v3: `swap_features.json` names what this UNet kept, and a
-                        // dropped IP-Adapter drops its marker too. `lora_targets.json` stays
-                        // either way -- it is what identifies a Swap model.
-                        CheckpointInfo.Model.SD15_SWAP -> (listOf(SWAP_MARKER) +
-                            (if (swapFeatures == null || "ip" in swapFeatures) listOf(IP_MARKER) else emptyList())
-                            ).mapNotNull { m ->
-                            runCatching {
-                                context.assets.open("${model.templateDirectory}/$m")
-                                    .use { it.readBytes().toString(Charsets.UTF_8) }
-                            }.getOrNull()?.let { m to it }
-                        }.toMap().also { require(SWAP_MARKER in it) { "template_swap has no $SWAP_MARKER" } } +
-                            (swapFeatures?.let { mapOf(SWAP_FEATURES_MARKER to swapFeaturesJson(it)) } ?: emptyMap())
-                        CheckpointInfo.Model.SD15 -> emptyMap()
-                    }
-                    // ⭐ The manifest for EVERY export ([manifestJson]); a Swap export's v1 list is
-                    // replaced by it. ⚠ An SD1.5 Swap export from a template that cannot drop features
-                    // (v2, `swapFeatures` null) keeps writing none, as before: it would have to guess.
-                    val manifest = if (model == CheckpointInfo.Model.SD15_SWAP && swapFeatures == null) {
-                        emptyMap()
-                    } else {
-                        val swapTemplate = when (model) {
-                            CheckpointInfo.Model.SDXL_SWAP -> sdxlSwapTemplate(context)
-                            CheckpointInfo.Model.SD15_SWAP -> "swap_v3" to 77
-                            CheckpointInfo.Model.SDXL -> model.templateDirectory to 231
-                            else -> model.templateDirectory to 77
-                        }
-                        val producer = "npuforge " + runCatching {
-                            context.packageManager.getPackageInfo(context.packageName, 0).versionName
-                        }.getOrNull().orEmpty()
-                        mapOf(
-                            SWAP_FEATURES_MARKER to manifestJson(
-                                model, swapFeatures.orEmpty(), swapTemplate.first, swapTemplate.second,
-                                predictionType, producer, Build.SOC_MODEL, target, sizes, longPromptPatch,
-                            ),
-                        )
-                    }
-                    val markers = familyMarkers + manifest + predictionMarkers(predictionType)
-                    for ((entryName, text) in markers) {
-                        zip.putNextEntry(ZipEntry(entryName))
-                        zip.write(text.toByteArray(Charsets.UTF_8))
-                        zip.closeEntry()
-                    }
-                    for ((src, entryName) in files) {
-                        onFile(entryName)
-                        zip.putNextEntry(ZipEntry(entryName))
-                        src.inputStream().use { input ->
-                            val buffer = ByteArray(1 shl 20)
-                            while (true) {
-                                currentCoroutineContext().ensureActive()
-                                val count = input.read(buffer)
-                                if (count < 0) break
-                                zip.write(buffer, 0, count)
-                            }
-                        }
-                        zip.closeEntry()
-                        // The zip now holds it; dropping the source keeps peak storage
-                        // near one copy of the model instead of two. A failure after
-                        // this point loses the conversion, which the work-directory
-                        // cleanup would have discarded anyway.
-                        src.delete()
-                    }
+                    writeExport(ZipSink(zip), markers, files, onFile)
                 }
             } ?: throw Failure("could not open $name.zip for writing")
             currentCoroutineContext().ensureActive()
@@ -992,5 +1167,32 @@ object Converter {
             context.contentResolver.delete(uri, null, null)
             throw e
         }
+    }
+
+    /** [ExportFormat.FOLDER]: the same entries as files in `Download/npuforge/<name>/`. */
+    private suspend fun assembleFolder(
+        context: Context,
+        name: String,
+        markers: Map<String, String>,
+        files: List<Pair<File, String>>,
+        onFile: (String) -> Unit,
+    ): String {
+        val parent = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), OUTPUT_SUBDIR,
+        )
+        // Directories in shared storage are visible to every app, even where their files are not.
+        val folder = freeFolderName(name) { File(parent, it).exists() }
+        val sink = FolderSink(context, "${Environment.DIRECTORY_DOWNLOADS}/$OUTPUT_SUBDIR/$folder")
+        try {
+            writeExport(sink, markers, files, onFile)
+            currentCoroutineContext().ensureActive()
+            sink.publish()
+        } catch (e: Exception) {
+            sink.discard()
+            // Empty by now; an rmdir the platform refuses leaves only an empty folder.
+            runCatching { File(parent, folder).delete() }
+            throw e
+        }
+        return "Download/$OUTPUT_SUBDIR/$folder/"
     }
 }

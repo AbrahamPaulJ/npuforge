@@ -135,6 +135,16 @@ object CheckpointInfo {
     }
 
     /**
+     * The names a LoRA's header gives it (`ss_output_name`, `modelspec.title`), for
+     * [SpeedLora.recipeFor]; empty when it has none or is not readable.
+     */
+    fun loraNames(file: File): List<String> = runCatching {
+        val meta = file.inputStream().use { readHeader(it) }.optJSONObject("__metadata__")
+            ?: return emptyList()
+        listOf("ss_output_name", "modelspec.title").mapNotNull { key -> meta.optString(key).takeIf { it.isNotBlank() } }
+    }.getOrDefault(emptyList())
+
+    /**
      * Where the SD1.5 text-encoder recipe comes from. Clip skip 2 (11 layers,
      * then the final LayerNorm) is the long-standing default; clip skip 1 is a
      * separate 12-layer recipe in `clip_skip1/` (docs/CLIP-COMPONENTS.md).

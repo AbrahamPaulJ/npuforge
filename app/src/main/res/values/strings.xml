@@ -171,4 +171,11 @@ If the download keeps stopping, download sd15inp_diff_f16.safetensors from huggi
     <string name="import_oldchip">Import older-chip tools</string>
     <string name="oldchip_importing">Importing…</string>
     <string name="oldchip_imported">Older-chip tools installed.</string>
+    <string name="chip_unsupported">This phone\'s chip (%1$s) cannot convert models: conversion needs a Snapdragon 8 Gen 1 or newer NPU. A PC can convert models for other phones.</string>
+    <string name="export_as_label">Export as</string>
+    <string name="export_as_zip">Zip</string>
+    <string name="export_as_folder">Folder</string>
+    <string name="export_as_zip_note">One zip file in Download/npuforge, for your image app\'s import button.</string>
+    <string name="export_as_folder_note">The same files in a folder, Download/npuforge/&lt;name&gt;/, with no zip. Nightmare Mobile reads it once it is moved into Download/Nightmare/models (its models folder set to Download/Nightmare); the move needs no extra space. Import buttons take only zips.</string>
+    <string name="config_export_folder">as a folder</string>
 </resources>

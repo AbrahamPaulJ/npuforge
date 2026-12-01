@@ -13,6 +13,19 @@ and [Nightmare Mobile](https://github.com/AbrahamPaulJ/nightmare-mobile). Their 
 path implements the exported component filenames, conditioning interfaces and
 QNN context contract. Device/runtime requirements apply in both apps.
 
+*Export as* on the Convert tab picks the container. **Zip** (the default) is
+`Download/npuforge/<name>.zip`, stored, for an app's import button.
+**Folder** writes the same files and markers to `Download/npuforge/<name>/`
+(`<name>_2` and so on when that folder exists), deleting each work file once
+it is written, as the zip does. Neither Nightmare Mobile's nor Local Dream's
+import button picks a folder; Nightmare lists one moved into
+`Download/Nightmare/models/` (its models folder set to `Download/Nightmare`,
+read from `CustomModels.scan`), and the move costs no space, where a zip
+import needs room for the zip and its unpacked copy. Local Dream lists a
+folder in its models directory only with a marker: `SDXL` is in SDXL exports,
+`npucustom` is not in SD1.5 ones. Host-tested only (unit tests of the shared
+writer); the MediaStore folder path has not run on a phone yet.
+
 ## Current conversion contract
 
 |                               | SD1.5                                                  | SDXL                                                        |
@@ -171,6 +184,20 @@ is distinct from accepting a PEFT/diffusers adapter file format. DMD2-related
 ResNet and sampling mappings are implemented. Native and Python tests cover
 those mappings with both F16 and F32 weights.
 
+A newly added adapter starts at strength 1.0 (0.8 up to 1.0.12). Every export
+with baked adapters lists them in the manifest's `baked_loras` (file name,
+strength, the first 10 hex digits of the file's SHA-256, as CivitAI's AutoV2).
+A baked speed LoRA, recognised by its file name or `ss_output_name` /
+`modelspec.title` (`SpeedLora.recipeFor`: DMD2, LCM, Lightning with its step
+count, Hyper-SD, Turbo), also gives the export a `config.json` with
+`default_scheduler`, `default_steps` and `default_cfg`, the keys Nightmare
+Mobile and Local Dream read: LCM sampler, 8 steps, CFG 1 for DMD2 and LCM;
+DPM++ 2M at the named step count, CFG 1 for Lightning, Hyper-SD and Turbo
+(Hyper-SD's CFG variant: CFG 5). Without it Nightmare opens an export at
+DPM++ 2M, 20 steps, CFG 7.5, which gives a baked speed LoRA no speed-up
+([notes/2026-12-01-speed-loras.md](../notes/2026-12-01-speed-loras.md)).
+Host-tested only; the settings are the notes' proposals, not measured renders.
+
 ### Text-encoder LoRA
 
 **Host-tested only; not yet measured on a phone.** `componentconv` merges kohya
@@ -278,6 +305,15 @@ of adapter effect and broader adapter coverage remain outstanding.
   restores them. Field result, 28 September: an 8 GB SM8450 converted SD1.5
   models and inpainted in Nightmare Mobile with the test build. SDXL is refused
   on these chips. Snapdragon 888 (v68) stays unsupported.
+- **Chips known to be older than v69 are refused before a conversion starts**
+  (`OldChip.unsupportedChip`): the v68 and v66 parts in QAIRT's device table
+  (SM8350 / 888, SM8325, SM7325 / 778G, SM7350 / 780G, SM7315, SM8250 / 865
+  and the v66 6- and 4-series). An SM8350 had copied the checkpoint and built
+  the weights before failing at the compile with "Device Creation failure"
+  (field report, 30 November). A chip the app does not know is still allowed
+  to try; a "Device Creation failure" there is reported with the chip and its
+  two likely causes (an unsupported NPU, or vendor DSP libraries missing or
+  unreadable), with the tool log kept.
 - **SM8735 (8s Gen 4) and SM8635 (8s Gen 3) take the integer SD1.5 VAE.**
   SM8735 is v73 without fp16 execution (Local Dream diagnostics, August 2026),
   and the FP16 VAE graphs failed there at their float32 to float16 node

@@ -77,6 +77,64 @@ object OldChip {
     }
 
     /**
+     * The oldest HTP arch a conversion runs on: v69 (8 Gen 1), the oldest [Target] and the oldest
+     * arch [archOf] knows. Every template and the integer VAE were measured only at v69 and newer
+     * (docs/LIMITS.md: "Snapdragon 888 (v68) stays unsupported").
+     */
+    const val MIN_ARCH = 69
+
+    /** A phone chip known to be older than [MIN_ARCH]: its `Build.SOC_MODEL`, HTP arch and name. */
+    data class TooOld(val socModel: String, val arch: Int, val name: String?) {
+        /** `Snapdragon 888, SM8350, NPU v68`: for the refusal message. */
+        val label: String get() = listOfNotNull(name, socModel).joinToString(", ") + ", NPU v$arch"
+    }
+
+    /**
+     * Snapdragon phone chips with HTP v68 or v66, by `Build.SOC_MODEL`. Source: QAIRT 2.49's
+     * `docs/QAIRT-Docs/QNN/general/overview.html`, the "Snapdragon Device/Chip | SOC Model |
+     * Hexagon Arch" table (SoC ids as in `QnnTypes.h`); the names are that table's. SM4450 (4 Gen 2,
+     * "N/A": no HTP) is left out, as is anything the table does not list.
+     *
+     * ⚠ The APK still packages QAIRT's V68 HTP libraries (jniLibs, the SDK runtime set in
+     * docs/BUILD.md), but they are not support: an SM8350 with them failed late at the compile with
+     * "libqnncontextgen.so failed (rc 11)" and "Device Creation failure" (field report 2026-11-30;
+     * the same failure on an unidentified chip, 2026-10-08). v68 also has no FP16 HTP operations.
+     */
+    private val TOO_OLD: Map<String, Pair<Int, String?>> = mapOf(
+        "SM8350" to (68 to "Snapdragon 888"),
+        "SM8350P" to (68 to "Snapdragon 888+"),
+        "SM8325" to (68 to null),
+        "SM7325" to (68 to "Snapdragon 778G"),
+        "SM7350" to (68 to "Snapdragon 780G"),
+        "SM7315" to (68 to null),
+        "SM8250" to (66 to "Snapdragon 865"),
+        "SM7250" to (66 to "Snapdragon 765"),
+        "SM7225" to (66 to "Snapdragon 750G"),
+        "SM6350" to (66 to "Snapdragon 690"),
+        "SM6225" to (66 to "Snapdragon 680"),
+        "SM4350" to (66 to "Snapdragon 480"),
+        "SM6375" to (66 to "Snapdragon 695"),
+        "SM4250" to (66 to "Snapdragon 460"),
+        "SM6115" to (66 to "Snapdragon 662"),
+    )
+
+    /** The `Build.SOC_MODEL` ids [unsupportedChip] refuses (for tests). */
+    internal val tooOldIds: Set<String> get() = TOO_OLD.keys
+
+    /**
+     * Whether this phone must not start a conversion: the chip when it is KNOWN to be older than
+     * [MIN_ARCH], else null. A chip this build does not know at all ([archOf] null and not in
+     * [TOO_OLD], e.g. a 7-series v69 or a future part) stays allowed, as before: let it try and
+     * let the compiler say what happened. Checked by the UI and again by [ConvertService].
+     */
+    fun unsupportedChip(socModel: String): TooOld? {
+        val id = socModel.trim().uppercase()
+        archOf(id)?.let { if (it >= MIN_ARCH) return null }
+        val (arch, name) = TOO_OLD[id] ?: return null
+        return TooOld(id, arch, name)
+    }
+
+    /**
      * Targets this phone can build for: every one older than its own arch. A target without FP16
      * ([Target.fp16] false) takes SD1.5 through the integer VAE; SDXL hides it ([allowsSdxl]).
      */

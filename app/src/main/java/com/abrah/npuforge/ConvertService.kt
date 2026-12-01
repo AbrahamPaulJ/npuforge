@@ -13,6 +13,7 @@ import android.os.IBinder
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.OpenableColumns
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.IntentCompat
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.security.MessageDigest
 import kotlin.time.Duration.Companion.minutes
 
 /**
@@ -97,6 +99,8 @@ class ConvertService : Service() {
         const val EXTRA_SIZES = "sizes"
         /** Plain SD1.5 only: also carry the masked 231-token UNet ([Converter.LONG_PROMPT_PATCH]). */
         const val EXTRA_LONG_PROMPT = "long_prompt"
+        /** `zip` (default) or `folder` ([Converter.ExportFormat.id]). A plain string for `adb shell am --es`. */
+        const val EXTRA_EXPORT = "export"
 
         private val _state = MutableStateFlow<State>(State.Idle)
         val state: StateFlow<State> = _state.asStateFlow()
@@ -120,6 +124,7 @@ class ConvertService : Service() {
             target: OldChip.Target? = null,
             sizes: List<String> = emptyList(),
             longPrompt: Boolean = false,
+            exportFormat: Converter.ExportFormat = Converter.ExportFormat.ZIP,
         ) {
             val i = Intent(context, ConvertService::class.java)
                 .putExtra(EXTRA_URI, uri)
@@ -138,6 +143,7 @@ class ConvertService : Service() {
             if (target != null) i.putExtra(EXTRA_TARGET, target.id)
             if (sizes.isNotEmpty()) i.putExtra(EXTRA_SIZES, sizes.joinToString(","))
             if (longPrompt) i.putExtra(EXTRA_LONG_PROMPT, true)
+            if (exportFormat != Converter.ExportFormat.ZIP) i.putExtra(EXTRA_EXPORT, exportFormat.id)
             context.startForegroundService(i)
         }
 
@@ -285,6 +291,8 @@ class ConvertService : Service() {
                         // Its own workspace: a conversion's conversion-work is never shared.
                         val work = File(noBackupFilesDir, "vae-work").apply { deleteRecursively(); mkdirs() }
                         try {
+                            // The VAE build compiles on this phone's NPU too ([chipRefusal]).
+                            chipRefusal()?.let { throw Converter.Failure(it) }
                             val diagnostic = ConversionReport(this@ConvertService, "SDXL VAE")
                             report = diagnostic
                             SdxlVae.ensure(
@@ -365,6 +373,7 @@ class ConvertService : Service() {
         )
         val extraSizes = variants.sizes
         val longPrompt = variants.longPrompt
+        val exportFormat = Converter.ExportFormat.fromId(intent?.getStringExtra(EXTRA_EXPORT))
         val loraSpecs: List<Pair<Uri, Float>> =
             (intent?.getStringArrayExtra(EXTRA_LORAS) ?: emptyArray()).mapNotNull { spec ->
                 val bar = spec.lastIndexOf('|')
@@ -397,6 +406,7 @@ class ConvertService : Service() {
             if (model.isSdxl) null else getString(R.string.config_clip_skip, clipSkip),
             if (requestedPredictionType == CheckpointInfo.PredictionType.V_PREDICTION) "V-pred" else null,
             target?.let { getString(R.string.config_target, targetLabel(it)) },
+            if (exportFormat == Converter.ExportFormat.FOLDER) getString(R.string.config_export_folder) else null,
         ).joinToString(" · ")
         getSystemService(NotificationManager::class.java).cancel(DONE_ID)
         val firstStage = getString(R.string.stage_import)
@@ -441,6 +451,10 @@ class ConvertService : Service() {
                         diagnostic.record("Swap features supported=$swapSupported kept=$swapKept drop=[$swapDrop]")
                     }
                     diagnostic.record("Build for=${target?.id ?: "this phone (${Build.SOC_MODEL})"}")
+                    diagnostic.record("Export as=${exportFormat.id}")
+                    // Before anything is copied: a chip known to be too old fails only at the first
+                    // compile, after the import and weight stages (an SM8350, 2026-11-30).
+                    chipRefusal()?.let { throw Converter.Failure(it) }
                     work.deleteRecursively()
                     work.mkdirs()
                     diagnostic.record("Conversion workspace: ${work.absolutePath}")
@@ -511,12 +525,24 @@ class ConvertService : Service() {
                             else "(default; metadata absent or unrecognised)",
                     )
 
+                    val bakedLoras = mutableListOf<SpeedLora.Baked>()
                     val loraFiles = loraSpecs.mapIndexed { idx, (u, strength) ->
                         step++
                         post(getString(R.string.stage_lora))
-                        Converter.importFile(this@ConvertService, u, File(work, "lora_$idx.safetensors")) { bytes ->
+                        val sha = MessageDigest.getInstance("SHA-256")
+                        val file = Converter.importFile(
+                            this@ConvertService, u, File(work, "lora_$idx.safetensors"), sha,
+                        ) { bytes ->
                             post(getString(R.string.stage_lora), "${bytes / 1_000_000} MB")
-                        } to strength
+                        }
+                        // Recorded in the manifest; a speed LoRA (DMD2, LCM, Lightning, Hyper, Turbo)
+                        // also gives the export a config.json with its sampler, steps and CFG.
+                        val loraName = displayName(u)
+                        bakedLoras += SpeedLora.Baked(
+                            loraName, strength, SpeedLora.hashPrefix(sha.digest()),
+                            SpeedLora.recipeFor(listOf(loraName) + CheckpointInfo.loraNames(file)),
+                        ).also { diagnostic.record("Baked LoRA: $it") }
+                        file to strength
                     }
 
                     val componentFiles = File(work, "components").apply { mkdirs() }
@@ -663,6 +689,7 @@ class ConvertService : Service() {
                     val where = Converter.assemble(
                         this@ConvertService, unet, exportName, model, componentFiles, swapFeatures = swapKept,
                         predictionType = predictionType, target = target, extraFiles = extraFiles,
+                        format = exportFormat, bakedLoras = bakedLoras,
                     ) { f ->
                         post(getString(R.string.stage_assemble), f)
                     }
@@ -707,6 +734,20 @@ class ConvertService : Service() {
     }
 
     private fun targetLabel(t: OldChip.Target): String = getString(t.labelRes)
+
+    /** A picked file's name (`OpenableColumns.DISPLAY_NAME`), else its URI's last segment. */
+    private fun displayName(uri: Uri): String = runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull() ?: uri.lastPathSegment.orEmpty()
+
+    /**
+     * The refusal for a phone whose NPU is known to be older than conversion supports
+     * ([OldChip.unsupportedChip]), or null. The UI refuses first; this covers `adb shell am` starts.
+     */
+    private fun chipRefusal(): String? =
+        OldChip.unsupportedChip(Build.SOC_MODEL)?.let { getString(R.string.chip_unsupported, it.label) }
 
     private fun featureLabel(id: String): String = when (id) {
         "lora" -> getString(R.string.swap_feature_lora)

@@ -177,4 +177,11 @@
     <string name="import_oldchip">Импорт инструментов для старых чипов</string>
     <string name="oldchip_importing">Импорт…</string>
     <string name="oldchip_imported">Инструменты для старых чипов установлены.</string>
+    <string name="chip_unsupported">Чип этого телефона (%1$s) не может конвертировать модели: нужен NPU Snapdragon 8 Gen 1 или новее. Модели для других телефонов можно конвертировать на ПК.</string>
+    <string name="export_as_label">Экспорт как</string>
+    <string name="export_as_zip">Zip</string>
+    <string name="export_as_folder">Папка</string>
+    <string name="export_as_zip_note">Один zip-файл в Download/npuforge для кнопки импорта в приложении для генерации.</string>
+    <string name="export_as_folder_note">Те же файлы в папке Download/npuforge/&lt;имя&gt;/, без zip. Nightmare Mobile видит её после перемещения в Download/Nightmare/models (папка моделей в его настройках: Download/Nightmare); перемещение не требует свободного места. Кнопки импорта принимают только zip.</string>
+    <string name="config_export_folder">папкой</string>
 </resources>

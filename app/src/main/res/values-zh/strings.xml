@@ -168,4 +168,11 @@
     <string name="import_oldchip">导入旧芯片工具</string>
     <string name="oldchip_importing">正在导入…</string>
     <string name="oldchip_imported">旧芯片工具已安装。</string>
+    <string name="chip_unsupported">本机芯片（%1$s）无法转换模型：转换需要骁龙 8 Gen 1 或更新的 NPU。可以在电脑上为其他手机转换模型。</string>
+    <string name="export_as_label">导出为</string>
+    <string name="export_as_zip">Zip</string>
+    <string name="export_as_folder">文件夹</string>
+    <string name="export_as_zip_note">在 Download/npuforge 中生成一个 zip 文件，用绘图应用的导入按钮导入。</string>
+    <string name="export_as_folder_note">同样的文件放在文件夹 Download/npuforge/&lt;名称&gt;/ 中，不打包 zip。移到 Download/Nightmare/models 后（Nightmare 的模型文件夹设为 Download/Nightmare），Nightmare Mobile 即可读取；移动不占用额外空间。导入按钮只接受 zip。</string>
+    <string name="config_export_folder">文件夹</string>
 </resources>

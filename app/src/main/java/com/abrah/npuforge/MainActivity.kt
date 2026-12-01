@@ -310,6 +310,13 @@ private fun ConvertScreen() {
     var buildTargetId by rememberSaveable { mutableStateOf("") }
     val buildChoices = buildTargets.filter { report?.model?.isSdxl != true || OldChip.allowsSdxl(it) }
     val buildTarget = OldChip.Target.fromId(buildTargetId)?.takeIf { it in buildChoices }
+    // A chip known to be older than conversion supports (OldChip.unsupportedChip): said up front,
+    // and Convert stays disabled. The service refuses again for starts that skip this screen.
+    val chipRefusal = remember { OldChip.unsupportedChip(Build.SOC_MODEL) }
+    // Export as a zip (default) or as a folder of the same files (Converter.ExportFormat). Kept
+    // across checkpoints.
+    var exportFormatId by rememberSaveable { mutableStateOf(Converter.ExportFormat.ZIP.id) }
+    val exportFormat = Converter.ExportFormat.fromId(exportFormatId)
     val loras = rememberSaveable(
         saver = listSaver<SnapshotStateList<Triple<Uri, String, Float>>, Any>(
             save = { items -> items.flatMap { listOf(it.first.toString(), it.second, it.third) } },
@@ -388,7 +395,7 @@ private fun ConvertScreen() {
     ) { uri ->
         if (uri != null) {
             context.keepReadAccess(uri)
-            loras.add(Triple(uri, displayName(context, uri), 0.8f))
+            loras.add(Triple(uri, displayName(context, uri), SpeedLora.DEFAULT_STRENGTH))
         }
     }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -405,18 +412,21 @@ private fun ConvertScreen() {
                     context, checkpoint, modelName, model = CheckpointInfo.Model.SDXL_SWAP,
                     inpaintDiffUri = uri, swapFeatures = sdxlSwapKept,
                     predictionType = predictionType.takeIf { predictionTypeOverridden }, target = buildTarget,
+                    exportFormat = exportFormat,
                 )
             } else if (swapInpaint) {
                 ConvertService.start(
                     context, checkpoint, modelName, model = CheckpointInfo.Model.SD15_SWAP,
                     inpaintDiffUri = uri, clipSkip = clipSkip, swapFeatures = swapKept,
                     predictionType = predictionType.takeIf { predictionTypeOverridden }, target = buildTarget,
+                    exportFormat = exportFormat,
                 )
             } else {
                 ConvertService.start(
                     context, checkpoint, modelName, loras.map { it.first to it.third },
                     model = CheckpointInfo.Model.SD15_INPAINT, inpaintDiff = true, inpaintDiffUri = uri,
                     clipSkip = clipSkip, predictionType = predictionType.takeIf { predictionTypeOverridden }, target = buildTarget,
+                    exportFormat = exportFormat,
                 )
             }
         }
@@ -656,6 +666,14 @@ private fun ConvertScreen() {
                     ) {
                         Text(stringResource(R.string.unrestricted_background))
                     }
+                }
+
+                chipRefusal?.let {
+                    Text(
+                        stringResource(R.string.chip_unsupported, it.label),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
 
                 Button(
@@ -924,6 +942,32 @@ private fun ConvertScreen() {
                         }
                     }
 
+                    if (report?.convertible == true) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(stringResource(R.string.export_as_label), style = MaterialTheme.typography.labelMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = exportFormat == Converter.ExportFormat.ZIP,
+                                    onClick = { exportFormatId = Converter.ExportFormat.ZIP.id },
+                                    label = { Text(stringResource(R.string.export_as_zip)) },
+                                )
+                                FilterChip(
+                                    selected = exportFormat == Converter.ExportFormat.FOLDER,
+                                    onClick = { exportFormatId = Converter.ExportFormat.FOLDER.id },
+                                    label = { Text(stringResource(R.string.export_as_folder)) },
+                                )
+                            }
+                            Text(
+                                stringResource(
+                                    if (exportFormat == Converter.ExportFormat.FOLDER) R.string.export_as_folder_note
+                                    else R.string.export_as_zip_note,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
                     OutlinedTextField(
                         value = modelName,
                         onValueChange = { editedName = it },
@@ -958,6 +1002,7 @@ private fun ConvertScreen() {
                                 else -> null
                             },
                             predictionType = predictionType.takeIf { predictionTypeOverridden }, target = buildTarget,
+                            exportFormat = exportFormat,
                             // The service applies the same rule again (adb can start it directly).
                             sizes = if (model == CheckpointInfo.Model.SD15) chosenVariants.sizes else emptyList(),
                             longPrompt = model == CheckpointInfo.Model.SD15 && chosenVariants.longPrompt,
@@ -982,7 +1027,7 @@ private fun ConvertScreen() {
                                 startConversion()
                             }
                         },
-                        enabled = nameError == null && report?.convertible == true,
+                        enabled = nameError == null && report?.convertible == true && chipRefusal == null,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
                     ) {
@@ -1014,12 +1059,14 @@ private fun ConvertScreen() {
                                         context, picked!!, modelName, model = CheckpointInfo.Model.SDXL_SWAP,
                                         swapFeatures = sdxlSwapKept,
                                         predictionType = predictionType.takeIf { predictionTypeOverridden }, target = buildTarget,
+                                        exportFormat = exportFormat,
                                     )
                                 } else if (swapInpaint) {
                                     ConvertService.start(
                                         context, picked!!, modelName, model = CheckpointInfo.Model.SD15_SWAP,
                                         clipSkip = clipSkip, swapFeatures = swapKept,
                                         predictionType = predictionType.takeIf { predictionTypeOverridden }, target = buildTarget,
+                                        exportFormat = exportFormat,
                                     )
                                 } else {
                                     ConvertService.start(
@@ -1027,6 +1074,7 @@ private fun ConvertScreen() {
                                         model = CheckpointInfo.Model.SD15_INPAINT, inpaintDiff = true,
                                         clipSkip = clipSkip,
                                         predictionType = predictionType.takeIf { predictionTypeOverridden }, target = buildTarget,
+                                        exportFormat = exportFormat,
                                     )
                                 }
                             }) { Text(stringResource(R.string.inpaint_diff_dialog_confirm)) }
@@ -1074,6 +1122,7 @@ private fun ConvertScreen() {
                                         model = pending,
                                         swapFeatures = if (pending == CheckpointInfo.Model.SDXL_SWAP) sdxlSwapKept else null,
                                         predictionType = predictionType.takeIf { predictionTypeOverridden }, target = buildTarget,
+                                        exportFormat = exportFormat,
                                     )
                                 } else {
                                     ConvertService.downloadVae(context)
