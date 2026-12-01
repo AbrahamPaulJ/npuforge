@@ -66,7 +66,7 @@ do not contain the marker. This does not alter the QNN graph. See
 |---|---|---|
 | SDXL VAE source (fp16-fix), 334.6 MB | First SDXL conversion on a phone, then compiled there and deleted | `huggingface.co/madebyollin/sdxl-vae-fp16-fix` (pinned commit), or a VAE zip imported in the Utility tab |
 | SD1.5 inpainting difference, 1.72 GB | First plain-SD1.5 → inpainting conversion | `huggingface.co/AbrahamPJ/npuforge-sd15-inpaint-diff`, or a copy chosen with *Use downloaded file* |
-| Older-chip tools, 56.1 MB | First build for an older chip ([below](#builds-for-older-chips)) | Not hosted yet; import `npuforge-oldchip-1.zip` in the Utility tab |
+| Older-chip tools, 56.1 MB | First build for an older chip ([below](#builds-for-older-chips)) | Hugging Face `AbrahamPJ/npuforge-oldchip-tools`, pinned commit `aec34ead`; or import `npuforge-oldchip-1.zip` in the Utility tab |
 
 Downloads resume a partial file and alternate between huggingface.co and
 `hf-mirror.com`, starting from the source chosen in the Utility tab (*Download
@@ -270,9 +270,8 @@ and `vtcm_mb`. The SDXL VAE is cached per target (`filesDir/vae_sdxl_<id>`).
 
 The x86 side is a separate 56.1 MB download (*older-chip tools*,
 `npuforge-oldchip-1.zip`, 154.9 MB unpacked, SHA-256 pinned; built by
-`tools/oldchip_bundle.sh`), or a file imported in the Utility tab. **It is
-not hosted yet** (`OldChip.BUNDLE_PATH` is empty), so for now only an
-imported copy works. Android denies an app `execve` of a file in its data
+`tools/oldchip_bundle.sh`), hosted on Hugging Face `AbrahamPJ/npuforge-oldchip-tools`, pinned commit `aec34ead` (2026-12-01), or a file
+imported in the Utility tab. Android denies an app `execve` of a file in its data
 directory, so `libulexec.so` ([native/ulexec](../native/ulexec/ulexec.c))
 maps the bundle's glibc loader and jumps to it. Three things were needed
 inside the app (S25 Ultra, targetSdk 37, measured 2026-12-01):

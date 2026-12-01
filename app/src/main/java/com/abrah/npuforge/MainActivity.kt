@@ -1322,8 +1322,8 @@ fun UtilityScreen() {
     val oldChipSupported = remember { OldChip.supported(context) }
     var oldChipReady by remember { mutableStateOf(OldChip.isReady(context)) }
     var oldChipBusy by remember { mutableStateOf(false) }
-    // The older-chip tools from a file, while their download is not hosted (OldChip.BUNDLE_PATH)
-    // or unreachable. Only the pinned file is accepted.
+    // The older-chip tools from a file, when their download (OldChip.BUNDLE_PATH) is
+    // unreachable. Only the pinned file is accepted.
     val oldChipImport = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) oldChipScope.launch {
             oldChipBusy = true

@@ -75,7 +75,7 @@ It downloads the pinned box64 and glibc packages (SHA-256 checked), patches
 glibc (`tools/oldchip_glibc_patch.py`), copies the QAIRT x86 files and the
 host's x86 runtime libraries, and writes a deterministic zip, its size and
 SHA-256. A new bundle needs `OldChip.BUNDLE_SIZE` / `BUNDLE_SHA256` updated,
-and `BUNDLE_PATH` set once it is hosted. Its x86 runtime libraries come from
+and `BUNDLE_PATH` pointed at its new hosted commit (currently Hugging Face `AbrahamPJ/npuforge-oldchip-tools`, pinned commit `aec34ead`). Its x86 runtime libraries come from
 the build host, so a different host gives a different zip.
 
 ### UNet templates

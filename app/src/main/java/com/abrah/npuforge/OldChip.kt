@@ -119,11 +119,13 @@ object OldChip {
     fun allowsSdxl(target: Target): Boolean = SDXL_MEASURED && target.arch >= 73 && target.fp16
     private const val SDXL_MEASURED = false
 
-    /** The pinned bundle (tools/oldchip_bundle.sh, version 1). */
-    // TODO(hosting): the bundle is not hosted yet. Set this to its Hugging Face path
-    //  (`<owner>/<repo>/resolve/<commit>/npuforge-oldchip-1.zip`, the user's call where); until
-    //  then it can only be imported from a file in the Utility tab.
-    const val BUNDLE_PATH = ""
+    /**
+     * The pinned bundle (tools/oldchip_bundle.sh, version 1), hosted at a fixed commit of a public
+     * Hugging Face repo (2026-12-01; anonymous download verified against [BUNDLE_SHA256]).
+     * Importing the same file in the Utility tab still works.
+     */
+    const val BUNDLE_PATH =
+        "AbrahamPJ/npuforge-oldchip-tools/resolve/aec34ead926ed394d830f3dcd26401d045b72fef/npuforge-oldchip-1.zip"
     const val BUNDLE_NAME = "npuforge-oldchip-1.zip"
     const val BUNDLE_SIZE = 56_065_815L
     const val BUNDLE_SHA256 = "e22fa7ebbb405336dbfcd8c720de4f0159c237f5c9c96c3c9e29e4f80132600d"
