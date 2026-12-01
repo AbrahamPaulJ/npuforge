@@ -15,6 +15,7 @@
 
 ## Implementation guides
 
+- [PC conversion](PC.md): the conversion on an x86_64 Linux PC for any HTP target (`pc/`).
 - [Android packaging](ANDROID.md): executing the compiler and loading QNN/DSP libraries.
 - [SDXL](SDXL.md): graph contract, compiler configuration and memory behavior.
 - [SDXL components](SDXL-COMPONENTS.md) and [SD1.5 components](SD15-COMPONENTS.md):

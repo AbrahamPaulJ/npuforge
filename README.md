@@ -153,6 +153,25 @@ one. The Galaxy S25 Ultra with 12 GB RAM is the main demonstrated device. Availa
 firmware and compiler behavior matter; installed RAM alone does not establish
 compatibility. Export **Save full troubleshooting log** when reporting a failure.
 
+## Convert on a PC
+
+The same conversion also runs on an x86_64 Linux PC or WSL, with no phone,
+and can build for any Snapdragon HTP target, SDXL for older chips included.
+Download the PC kit from Hugging Face
+([`AbrahamPJ/npuforge-pc-kit`](https://huggingface.co/AbrahamPJ/npuforge-pc-kit)),
+then:
+
+```sh
+./npuforge-pc-kit-1/npuforge-pc convert model.safetensors --target v79,v75,v73
+```
+
+It writes one export zip per target, the zip the app would write, with its
+own manifest marker (`npuforge-pc`). The kit runs the app's own templates and
+converters. Its packs were byte-identical to the APK converters' on
+DreamShaper 8, and its contexts report the requested HTP arch and SoC model.
+PC exports have not been loaded on a phone yet. Targets, options and how it
+works: [docs/PC.md](docs/PC.md).
+
 ## Build and test
 
 The Android build runs on **Linux x86-64** or Windows, with JDK 21, Android SDK

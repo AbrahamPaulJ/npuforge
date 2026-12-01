@@ -11,12 +11,15 @@ Artifact boundaries
 | Artifact | Repository status | Terms / provenance |
 |---|---|---|
 | Original app, native converters and Python tools | Included | MIT; see LICENSE |
+| zstd 1.5.7 single-file library (native/zstd/) | Included, unmodified; linked into libzstdpatch.so in the APK | BSD-3-Clause (zstd is dual BSD/GPLv2; BSD chosen); see section 8 |
+| SD1.5 template graph variants (template/res/*.zst) | Excluded; built into the APK | zstd patches of the generated SD1.5 template lib: sections 2 and 3 apply |
 | template/recipe.bin and template/tpl_trim.pack | Included separately from MIT source | Non-commercial provenance; see section 2 and template/README.md |
 | SD1.5 inpaint template (template_inpaint/) | Only sources.txt and htp_config.json tracked; built into the APK | Same non-commercial provenance as section 2; see docs/SD15-INPAINT.md |
 | SD1.5 Swap template (template_swap/) | Only sources.txt, htp_config*.json and lora_targets.json tracked; built into the APK | Same non-commercial provenance as section 2 (DreamShaper-authored, LoRA/ControlNet inputs added); see docs/SD15-LORA-CN-TEMPLATE.md |
 | SD1.5 inpainting difference | Downloaded on demand; not in the repository | CreativeML OpenRAIL-M; see section 5 |
 | SDXL VAE source weights | Downloaded on demand from madebyollin/sdxl-vae-fp16-fix, compiled on the phone | MIT; see section 5 |
 | Older-chip tools bundle (box64, glibc, QAIRT x86 files) | Built by tools/oldchip_bundle.sh; not in the repository; hosted on Hugging Face (AbrahamPJ/npuforge-oldchip-tools) | Mixed; see section 6 |
+| PC kit (app assets, qemu, QAIRT x86 files, x86 tools) | Built by pc/build_kit.sh; not in the repository; hosted on Hugging Face (AbrahamPJ/npuforge-pc-kit) | Mixed; see section 7 |
 | Qualcomm QAIRT/QNN runtime and compiler files | Excluded | Supplied under Qualcomm's applicable SDK terms |
 | Generated libqnn_model.so libraries and component assets | Excluded | Generated locally; not relicensed by this repository |
 | User checkpoints and LoRAs | Excluded | Respective model/adapter licenses |
@@ -144,6 +147,52 @@ copyright file. Contents:
 The app ships libulexec.so (native/ulexec, MIT) and libgraphrec_record.so
 (native/graphrec, MIT) in the APK for this feature.
 
+7. PC kit
+---------
+
+PC conversion (docs/PC.md) needs npuforge-pc-kit-1.zip, made by
+pc/build_kit.sh. It is not part of the repository; it is hosted on Hugging
+Face (AbrahamPJ/npuforge-pc-kit, pinned commit 60fed118, 2026-12-01). Its
+manifest.json lists every file with its
+SHA-256 and the package versions, its licenses/ folder holds each licence and
+copyright file, and its README.md carries the source offer below. Contents:
+
+- The npuforge APK's template and component assets (assets/), byte-identical
+  to the app's: the non-commercial provenance of sections 2 and 3 applies,
+  including to exports made with them.
+- npuforge_pc.py, tplconv and componentconv (x86_64), graphrec_record and
+  aload_run (static aarch64 Android executables) and libgraphrec_replay_x86.so:
+  MIT (this repository). The aarch64 executables statically link the Android
+  NDK r27c bionic C library (BSD-style licences) and LLVM libc++ (Apache-2.0
+  with LLVM exceptions).
+- qemu-aarch64 (QEMU 8.2.2 user-mode emulator, Ubuntu package
+  qemu-user-static 1:8.2.2+ds-0ubuntu1.18, unmodified): GPL-2.0. The
+  corresponding source is Ubuntu's qemu source package of that version, and
+  the kit README carries a written offer to provide it for three years.
+- x86_64 runtime libraries from Ubuntu 24.04, unmodified: GNU C Library
+  (libc6 2.39-0ubuntu8.9: ld-linux-x86-64.so.2, libc.so.6, libm.so.6; LGPL-2.1
+  or later; the corresponding source is Ubuntu's glibc source package of that
+  version, with the same written offer), libc++1-18, libc++abi1-18 and
+  libunwind-18 18.1.3 (Apache-2.0 with LLVM exceptions), libgcc-s1 and
+  libatomic1 14.2.0 (GPL-3.0 with the GCC Runtime Library Exception). Every
+  x86_64 program in the kit runs through that loader.
+- Qualcomm QAIRT 2.50.0.260828 x86_64 files: qnn-context-binary-generator,
+  qnn-context-binary-utility, libQnnHtp.so, libQnnHtpNetRunExtensions.so and
+  libQnnSystem.so, with QAIRT's LICENSE.pdf. Section 1 applies: they are
+  hosted by the maintainer's decision; permission from Qualcomm has not been
+  established by this project.
+
 The SD1.5 inpaint template was calibrated on Lykon's DreamShaper 8 Inpainting
 (CreativeML OpenRAIL-M) and exported through the same Local Dream path as the
 section 2 template, so it carries the same non-commercial provenance.
+
+8. zstd
+-------
+
+native/zstd/ holds the Zstandard (zstd) 1.5.7 single-file library, generated
+by zstd's own build/single_file_libs script from the release tarball, with
+zstd.h and zstd_errors.h, unmodified. Copyright (c) Meta Platforms, Inc. and
+affiliates. zstd is dual-licensed BSD-3-Clause or GPLv2; this project uses it
+under BSD-3-Clause, whose text is native/zstd/LICENSE. It is compiled into
+libzstdpatch.so in the APK (native/zstdpatch.c, MIT), which rebuilds the SD1.5
+template's graph variants and writes extra-size and long-prompt UNet patches.

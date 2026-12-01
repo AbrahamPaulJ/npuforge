@@ -20,6 +20,7 @@ aid; measured results and limitations belong in the topic documents below.
 | [docs/SDXL-SWAP-TEMPLATE.md](docs/SDXL-SWAP-TEMPLATE.md) | SDXL template with LoRA, ControlNet, IP-Adapter and inpaint as graph inputs: contract, decisions, tiny-model proof, rented-host runbook |
 | [docs/SDXL-INVESTIGATION.md](docs/SDXL-INVESTIGATION.md) | Compiler allocation, workspace, LoRA and conditioning findings |
 | [docs/PIPELINE.md](docs/PIPELINE.md) | Template derivation, tensor mapping and quantization measurements |
+| [docs/PC.md](docs/PC.md) | PC (x86_64 Linux/WSL) conversion: `pc/` CLI, kit build, targets, byte-identity checks |
 | [docs/ANDROID.md](docs/ANDROID.md) | Android packaging, native library and DSP loading requirements |
 | [docs/CHECKPOINT-FAMILIES.md](docs/CHECKPOINT-FAMILIES.md) | Historical SD1.5 checkpoint measurements and calibration questions |
 | [docs/TEMPLATE-AUTHORING.md](docs/TEMPLATE-AUTHORING.md) | External template authoring dependencies and reproduction steps |
