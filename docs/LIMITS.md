@@ -247,40 +247,49 @@ A baked speed LoRA, recognised by its file name or `ss_output_name` /
 `modelspec.title` (`SpeedLora.recipeFor`: DMD2, LCM, Lightning with its step
 count, Hyper-SD, Turbo), also gives the export a `config.json` with
 `default_scheduler`, `default_steps` and `default_cfg`, the keys Nightmare
-Mobile and Local Dream read: LCM sampler, 8 steps, CFG 1 for DMD2 and LCM;
-DPM++ 2M at the named step count, CFG 1 for Lightning, Hyper-SD and Turbo
-(Hyper-SD's CFG variant: CFG 5). Without it Nightmare opens an export at
+Mobile and Local Dream read: LCM Trailing (`lcm_trailing`), 8 steps, CFG 1
+for DMD2; LCM, 8 steps, CFG 1 for LCM-LoRA; DPM++ 2M at the named step count,
+CFG 1 for Lightning, Hyper-SD and Turbo (Hyper-SD's CFG variant: CFG 5).
+`lcm_trailing` exists from Nightmare Mobile 1.6.360; an older Nightmare drops
+an unknown `default_scheduler` and opens the export at its own default sampler
+(steps and CFG still apply). Without `config.json` Nightmare opens an export at
 DPM++ 2M, 20 steps, CFG 7.5, which gives a baked speed LoRA no speed-up
 ([notes/2026-12-01-speed-loras.md](../notes/2026-12-01-speed-loras.md)).
-Host-tested only; the settings are the notes' proposals, not measured renders.
+Host-tested only; no export with these defaults has been rendered on a phone.
 
 **Speed LoRAs (DMD2, LCM, Lightning, Hyper-SD, Turbo): bake them into a plain
-export.** Findings from the host and from reading the code (2026-12-01; no
-phone render yet):
+export.** Findings from the host, a rented GPU and the x86 HTP simulator
+(2026-12-01, notes §9; SDXL base, no phone render of a baked export yet):
 
 - **The bake is complete.** The seven public SDXL speed LoRAs checked (DMD2
   F32 and F16, Lightning 4- and 8-step, LCM-LoRA, Hyper-SDXL 8-step and
   12-step CFG) are kohya files, and the native merge maps 788 of 788 UNet
-  modules with no unmatched tensor in each (host).
-- **A Swap export's run-time LoRA does not carry them well.** Nightmare feeds
-  only the template's 750 linear LoRA targets, which hold 70 to 92 % of these
-  LoRAs' weight change (DMD2 92.2 %, Lightning 8-step 70.2 %; host
-  arithmetic); the rest is in 3x3 convs and is dropped without a message.
-  Nightmare's own A/B found DMD2 barely changing a Swap render on the phone
-  (28.2 dB from the no-LoRA render, against 11.9 dB on a PC), with blurry
-  output; the Swap LoRA path's in-graph accuracy is the prime suspect and was
-  never scored for the shipped v2.1 template.
-- **Sampler.** Nightmare's Euler, Euler A and DPM++ SDE trailing timesteps are
-  off by one step (no t = 999 at 4 to 8 steps), which matters for distilled
-  LoRAs. It is fixed in a Nightmare branch, not in a released version, so the
-  `config.json` above names DPM++ 2M for Lightning, Hyper-SD and Turbo.
-- **Speed comes only from fewer UNet calls**: 4 to 8 steps at CFG exactly 1.0
+  modules with no unmatched tensor in each (host). In the simulator a baked
+  DMD2 keeps its effect on the UNet output (gain 0.97 to 0.99, cosine 0.98
+  to 0.99), with about 4 % extra output error at t = 499 from activation
+  ranges calibrated without distilled trajectories (27.8 dB against 44.8 dB
+  for the same pack without DMD2).
+- **A Swap export's run-time LoRA carries only part of the effect.**
+  Nightmare feeds only the template's 750 linear LoRA targets, which hold 70
+  to 92 % of these LoRAs' weight change (the 3x3 convs are dropped without a
+  message), and 28 of those targets (`time_emb_proj`, 1x1 `conv_shortcut`)
+  have activation windows too narrow to pass a LoRA. In the simulator a Swap
+  export delivers 27 to 42 % of DMD2's full per-call effect (cosine 0.63 to
+  0.73). In emulated renders DMD2 stays recognisable with some ghosting;
+  Lightning 4-step goes soft and washed.
+- **Sampler first.** In full precision DMD2 is right only on LCM-type
+  sampling: on any Euler list it turns textured or washed out. Nightmare's
+  LCM list (999/759/499/259 at 4 steps) is close to DMD2's own
+  (999/749/499/249; 23.2 dB); LCM Trailing runs DMD2's own list. Lightning
+  4-step needs the correct trailing list; Nightmare's Euler, Euler A and DPM++
+  SDE were one step off (no t = 999) up to 1.6.359 and are fixed in 1.6.360.
+  DPM++ 2M's list was already right, so the Lightning, Hyper-SD and Turbo
+  defaults name it.
+- **Speed comes only from fewer UNet calls**: 4 to 8 steps at CFG 1.0
   (which skips the unconditional pass) against 40 calls at 20 steps and
   CFG 7.5.
-- Not yet measured: whether the plain template's fixed activation ranges, which
-  were calibrated without distilled or CFG-1 trajectories, cost a baked speed
-  LoRA detail. A rented-host run (fp32 ablation, the Swap LoRA path and a
-  baked DMD2 in the x86 simulator) is in progress.
+- Strength 0.8 is a needless partial distillation: in full precision it
+  changes the picture (14.6 dB) without blurring it. New LoRAs start at 1.0.
 
 ### Text-encoder LoRA
 
@@ -470,8 +479,8 @@ and v69 (8 Gen 1, 36), each with 8 MB VTCM, and "v73, 2 MB" (8s Gen 3,
 SoC model 68, 2 MB VTCM, no FP16). They are offered for SD1.5
 models only: the SDXL UNet under box64 outgrew a 12 GB phone (below;
 `OldChip.SDXL_MEASURED` stays false), and v69 will never take SDXL. SDXL for
-an older chip is built on a PC instead ([PC conversion](PC.md); host-measured,
-no PC export has been loaded on a phone yet). An export built for
+an older chip is built on a PC instead ([PC conversion](PC.md); host-measured;
+no PC-built SDXL or older-arch export has been loaded on a phone yet). An export built for
 a target runs on that chip and newer ones; its name ends in the target
 (`_v73`) and `swap_features.json` carries
 `"target":{"id","dsp_arch","soc_model","vtcm_mb"}` before `detail`.

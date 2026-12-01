@@ -20,7 +20,7 @@ class SpeedLoraTest {
     @Test
     fun theSpeedLorasOfTheNotesAreRecognisedByFileName() {
         // The seven files of notes/2026-12-01-speed-loras.md section 2, by their published names.
-        assertEquals(SpeedLora.Recipe("dmd2", "lcm", 8, 1.0), recipe("dmd2_sdxl_4step_lora.safetensors"))
+        assertEquals(SpeedLora.Recipe("dmd2", "lcm_trailing", 8, 1.0), recipe("dmd2_sdxl_4step_lora.safetensors"))
         assertEquals("dmd2", recipe("dmd2_sdxl_4step_lora_fp16.safetensors")?.kind)
         assertEquals(SpeedLora.Recipe("lightning", "dpm", 4, 1.0), recipe("sdxl_lightning_4step_lora.safetensors"))
         assertEquals(SpeedLora.Recipe("lightning", "dpm", 8, 1.0), recipe("sdxl_lightning_8step_lora.safetensors"))
@@ -71,10 +71,13 @@ class SpeedLoraTest {
     fun configJsonUsesNightmaresKeysAndSamplerIds() {
         // CustomModels.Config.read: default_scheduler (one of ModelCatalog.SCHEDULERS), default_steps, default_cfg.
         assertEquals(
-            "{\"default_scheduler\":\"lcm\",\"default_steps\":8,\"default_cfg\":1.0}",
-            SpeedLora.configJson(SpeedLora.Recipe("dmd2", "lcm", 8, 1.0)),
+            "{\"default_scheduler\":\"lcm_trailing\",\"default_steps\":8,\"default_cfg\":1.0}",
+            SpeedLora.configJson(SpeedLora.Recipe("dmd2", "lcm_trailing", 8, 1.0)),
         )
-        val nightmareSamplers = setOf("dpm", "dpm_sde", "dpm3", "dpm3_sde", "dpmpp_sde", "euler_a", "euler", "lcm")
+        // Nightmare 1.6.360's SAMPLERS; `lcm_trailing` ("LCM Trailing (DMD2)") is new there.
+        val nightmareSamplers = setOf(
+            "dpm", "dpm_sde", "dpm3", "dpm3_sde", "dpmpp_sde", "euler_a", "euler", "lcm", "lcm_trailing",
+        )
         for (n in listOf("dmd2.safetensors", "lcm-lora.safetensors", "sdxl_lightning_4step.safetensors",
             "hyper-sdxl-8steps.safetensors", "hyper-sdxl-12steps-cfg.safetensors", "turbo_lora.safetensors")) {
             val r = recipe(n)!!
@@ -87,12 +90,21 @@ class SpeedLoraTest {
     @Test
     fun theFirstPositiveSpeedLoraDecidesTheExportsSettings() {
         val style = SpeedLora.Baked("add-detail-xl.safetensors", 1.0f, "0123456789", null)
-        val dmd = SpeedLora.Baked("dmd2.safetensors", 1.0f, "abcdef0123", SpeedLora.Recipe("dmd2", "lcm", 8, 1.0))
+        val dmd = SpeedLora.Baked("dmd2.safetensors", 1.0f, "abcdef0123", SpeedLora.Recipe("dmd2", "lcm_trailing", 8, 1.0))
         val lightning = SpeedLora.Baked("l.safetensors", 1.0f, "ffffffffff", SpeedLora.Recipe("lightning", "dpm", 4, 1.0))
         assertNull(SpeedLora.exportRecipe(emptyList()))
         assertNull(SpeedLora.exportRecipe(listOf(style)))
         assertEquals("dmd2", SpeedLora.exportRecipe(listOf(style, dmd, lightning))?.kind)
         assertEquals("lightning", SpeedLora.exportRecipe(listOf(dmd.copy(strength = 0f), lightning))?.kind)
+    }
+
+    @Test
+    fun dmd2SamplesOnLcmTrailingAndTheOtherRecipesAreUnchanged() {
+        // DMD2 is right only on LCM-type sampling (notes/2026-12-01-speed-loras.md 9a); LCM Trailing
+        // runs its distilled timesteps (999/749/499/249 at 4 steps). Steps and CFG stay 8 and 1.0.
+        assertEquals("lcm_trailing", recipe("dmd2_sdxl_4step_lora.safetensors")?.scheduler)
+        assertEquals("lcm", recipe("lcm-lora-sdxl.safetensors")?.scheduler)
+        assertEquals("dpm", recipe("sdxl_lightning_4step_lora.safetensors")?.scheduler)
     }
 
     @Test
@@ -104,7 +116,7 @@ class SpeedLoraTest {
     @Test
     fun theManifestRecordsBakedLorasBeforeFeatures() {
         val baked = listOf(
-            SpeedLora.Baked("dmd2_sdxl_4step_lora.safetensors", 1.0f, "abcdef0123", SpeedLora.Recipe("dmd2", "lcm", 8, 1.0)),
+            SpeedLora.Baked("dmd2_sdxl_4step_lora.safetensors", 1.0f, "abcdef0123", SpeedLora.Recipe("dmd2", "lcm_trailing", 8, 1.0)),
             SpeedLora.Baked("my \"style\".safetensors", 0.8f, "0123456789", null),
         )
         val m = Converter.manifestJson(

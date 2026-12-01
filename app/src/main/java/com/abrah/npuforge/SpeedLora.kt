@@ -22,8 +22,9 @@ object SpeedLora {
     /**
      * The settings an export with this LoRA baked in should open with, in Nightmare's (and Local
      * Dream's) `config.json` terms: `default_scheduler` must be one of Nightmare's
-     * `ModelCatalog.SCHEDULERS` (an unknown one is dropped there), `default_steps` 1..50,
-     * `default_cfg` 1..20.
+     * `ModelCatalog.SCHEDULERS` (an unknown one is dropped there, so Nightmare before 1.6.360,
+     * which lacks `lcm_trailing`, opens a DMD2 export at its own default sampler),
+     * `default_steps` 1..50, `default_cfg` 1..20.
      */
     data class Recipe(val kind: String, val scheduler: String, val steps: Int, val cfg: Double)
 
@@ -50,7 +51,7 @@ object SpeedLora {
      *
      * | LoRA | sampler | steps | CFG |
      * |---|---|---|---|
-     * | DMD2 | `lcm` | 8 (as Nightmare's own DMD2 models) | 1 |
+     * | DMD2 | `lcm_trailing` (Nightmare 1.6.360+) | 8 (as Nightmare's own DMD2 models) | 1 |
      * | LCM-LoRA | `lcm` | 8 | 1 |
      * | SDXL-Lightning N-step (the step count must be in the name) | `dpm` | N | 1 |
      * | Hyper-SD N-step | `dpm` | N (8 if unnamed) | 1 |
@@ -59,6 +60,9 @@ object SpeedLora {
      *
      * `dpm`, not Euler, for Lightning, Hyper and Turbo: Nightmare's Euler trailing timesteps skip
      * the highest-noise step at 4 to 8 steps (notes, section 3); DPM++ 2M's list is right.
+     * `lcm_trailing` for DMD2: LCM on the trailing timesteps DMD2 was distilled on (999/749/499/249
+     * at 4 steps; plain `lcm` gives 999/759/499/259). DMD2 is right only on LCM-type sampling and
+     * turns textured or washed out on any Euler list (notes, section 9a).
      */
     fun recipeFor(names: List<String?>): Recipe? {
         for (raw in names) {
@@ -66,7 +70,7 @@ object SpeedLora {
             if (name.isEmpty()) continue
             val steps = stepsIn(name)
             val recipe = when {
-                DMD.containsMatchIn(name) -> Recipe("dmd2", "lcm", 8, 1.0)
+                DMD.containsMatchIn(name) -> Recipe("dmd2", "lcm_trailing", 8, 1.0)
                 LCM.containsMatchIn(name) -> Recipe("lcm", "lcm", 8, 1.0)
                 // ⚠ With its step count only: "lightning" alone is as likely a concept LoRA.
                 name.contains("lightning") && steps != null -> Recipe("lightning", "dpm", steps, 1.0)

@@ -5,11 +5,17 @@ Android. Public overview: [README.md](README.md). Documentation index:
 [CLAUDE.md](CLAUDE.md). Measured limits: [docs/LIMITS.md](docs/LIMITS.md).
 Priorities: [ROADMAP.md](ROADMAP.md). Session history: `notes/`.
 
-## State, 1 December 2026
+## State, 2 December 2026
 
-**v1.0.12 is the latest release** (2026-10-08, with Nightmare Mobile 1.6.109;
-APK signed `90:1E:78:F6...6A:C2:6B`). Branch `sdxl-swap` (HEAD `318e15c`, not
-released, `versionName` still 1.0.12) carries everything since: the SDXL VAE
+**v1.0.12 is the latest published release** (2026-10-08, with Nightmare Mobile
+1.6.109; APK signed `90:1E:78:F6...6A:C2:6B`). **1.0.13 (versionCode 14) is
+prepared on `sdxl-swap`, not published, tagged or pushed**: signed APK, release
+notes and issue-reply drafts sit outside the repository in
+`npuforge-release/` beside it, waiting for the owner's approval, after
+Nightmare 1.6.360. It also switches the DMD2 `config.json` to `lcm_trailing`.
+Pre-release checks left to the owner: one in-app SDXL conversion with the
+current code (the Storage I/O lines), and whether to merge `sdxl-swap` into
+`main` before tagging. Branch `sdxl-swap` carries everything since 1.0.12: the SDXL VAE
 built on the phone from fp16-fix (fixes the v73 decode failure and the grey
 dots), *Build for* older chips (SD1.5: v75, v73, v73 2 MB, v69, the x86
 compiler under box64 with downloaded tools), the integer SD1.5 VAE for chips
@@ -63,17 +69,18 @@ then stopped by the shell guard or vanished at about 460 s;
 written per tool in the conversion report. Not yet done: one in-app SDXL
 conversion with the installed preview to read those "Storage I/O" lines
 (ROADMAP §2).
-Otherwise release in the order in [ROADMAP.md](ROADMAP.md) §1: Nightmare with
-its few-step sampler fix, then npuforge (bump `versionName`, `assembleRelease`,
-signed), then switch the DMD2 `config.json` to `lcm_trailing`.
+Otherwise release in the order in [ROADMAP.md](ROADMAP.md) §1: Nightmare
+1.6.360 with its few-step sampler fix, then npuforge 1.0.13 (prepared).
 
 ## Untested
 
 - Any load or render on a real SM8635 or SM8735 (integer VAE), v73 or v69 phone.
-- Any PC-built export on a phone, including SDXL for v75.
+- Any PC-built SDXL, Swap or older-arch export on a phone (a PC-built SD1.5
+  v79 export rendered bit-identically, notes/2026-12-01-phone-tests-3.md §3).
 - Folder export through MediaStore on a phone; text-encoder LoRA on a phone.
 - img2img or inpaint with the phone-built SDXL VAE encoder.
-- Baked speed LoRAs rendered with the new `config.json` defaults.
+- Baked speed LoRAs rendered with the new `config.json` defaults
+  (DMD2 `lcm_trailing` needs Nightmare 1.6.360).
 
 ## Do not redo
 
@@ -108,7 +115,7 @@ Signing properties live outside the repository in
 `<.secrets>\npuforge-keystore\`; never print them or copy them in.
 
 ```powershell
-.\gradlew.bat :app:testDebugUnitTest          # 66 tests, 1 skip (Windows has no exec bit)
+.\gradlew.bat :app:testDebugUnitTest          # 75 tests, 1 skip (Windows has no exec bit)
 .\gradlew.bat :app:assemblePreview            # share test builds as this, never the debug APK
 $env:NPUFORGE_SIGNING_PROPERTIES = '<.secrets>\npuforge-keystore\signing.properties'
 .\gradlew.bat :app:assembleRelease :app:lintRelease --no-daemon

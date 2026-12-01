@@ -18,12 +18,66 @@ inference workflows, but no equivalent in-app SDXL conversion path.
 [Related work and scope of this claim](docs/RELATED-WORK.md).
 
 Once the APK and checkpoint are on the phone, SD1.5 conversion runs offline. The
-app uses bundled graph templates and tokenizer data. Two files are downloaded once,
-only when needed: SDXL conversions download the SDXL fp16-fix VAE weights (335 MB)
-and compile them on the phone once, and
-turning a plain SD1.5 checkpoint into an inpainting model uses the SD1.5 inpainting
-difference (1.7 GB). Both can also be imported from a file. Template preparation and
-building the APK are developer tasks performed separately on a workstation.
+app uses bundled graph templates and tokenizer data. Three files are downloaded
+once, only when needed: SDXL conversions download the SDXL fp16-fix VAE weights
+(335 MB) and compile them on the phone once; turning a plain SD1.5 checkpoint into
+an inpainting model uses the SD1.5 inpainting difference (1.7 GB); and *Build for*
+an older chip uses the older-chip tools (56 MB). Each can also be imported from a
+file. Template preparation and building the APK are developer tasks performed
+separately on a workstation.
+
+## New in 1.0.13
+
+- **The SDXL VAE is built on the phone.** SDXL conversions download the
+  fp16-fix VAE weights once and compile both VAE graphs for the phone's own
+  chip, then reuse them. This removes the **grey dots** in SDXL renders: they
+  came from the precompiled decoder that every SDXL export carried up to
+  1.0.12. **Reconvert SDXL exports made with 1.0.12 or earlier**; they keep the
+  dots until then. It also replaces a decoder that could load only on 8 Gen 3
+  or newer (the new one is not yet run on an 8 Gen 2). The first SDXL
+  conversion takes about 20 minutes longer while the VAE is built, and the
+  phone-built decoder is a little slower (1.6 to 2.5 s per 1024 px decode
+  against 1.2 to 1.3 s on a Galaxy S25 Ultra).
+- **SDXL conversion on the phone writes about 0.3 TB to its storage.** See
+  [the warning below](#sdxl-on-the-phone-writes-about-03-tb-to-flash); the PC
+  kit avoids it.
+- **Build for older chips (SD1.5).** A phone newer than the target can build an
+  export for v75 (8 Gen 3), v73 (8 Gen 2), "v73, 2 MB" (8s Gen 3) or v69
+  (8 Gen 1) with *Build for* on the Convert tab, using QAIRT's x86 compiler
+  under emulation (56 MB tools download). On a Galaxy S25 Ultra a v73 build
+  took 204 s and rendered bit-identically to the phone's own export; no real
+  older phone has loaded one yet.
+- **Integer SD1.5 VAE for the 8s Gen 3 and 8s Gen 4 (SM8635, SM8735).** Their
+  NPUs have no fp16, so their SD1.5 conversions now compile an integer VAE
+  instead of stopping at the VAE encoder. An integer-VAE export rendered on an
+  8 Elite phone at 48.7 to 49.6 dB against the fp16 VAE (no visible difference
+  at 1x), but **neither chip has run a conversion or a render yet**. SDXL stays
+  unavailable on them.
+- **SD1.5 extra sizes and long prompts.** A plain SD1.5 conversion can add
+  512x768 and 768x512, each one more UNet compile (about twice the main
+  compile's time and up to about 40% more memory). Nightmare Mobile lists and
+  renders both sizes (5.3 to 5.6 s at 20 steps on the S25 Ultra). A 231-token
+  prompt option compiles too, but **no app can use it yet** (Nightmare needs new
+  SD1.5 code first).
+- **Snapdragon 888 and older are refused before a conversion starts**, instead
+  of failing at the compile after copying the checkpoint. A chip the app does
+  not know may still try, and a "Device Creation failure" now comes with the
+  chip and its likely causes.
+- **Folder export.** *Export as: Folder* writes the same files to
+  `Download/npuforge/<name>/` with no zip. Nightmare Mobile lists the folder once
+  it is moved into its models folder, which needs no extra space (a zip import
+  needs room for the zip and its unpacked copy). Not yet run on a phone.
+- **LoRA strength starts at 1.0** (it was 0.8). Exports list their baked LoRAs
+  in the manifest, and a baked speed LoRA sets the export's default sampler,
+  steps and CFG ([Speed LoRAs](#speed-loras)).
+- **Text-encoder LoRAs**: kohya text-encoder modules now merge into the
+  checkpoint's own CLIPs (host-tested only; not for Swap exports).
+- **Storage checks and I/O in the report.** Compiles that keep their working
+  memory in files check free storage first (SDXL UNet 14 GB, SDXL VAE 8 GB,
+  SD1.5 on a low-RAM phone 5 GB) and stop with the amount needed. The
+  conversion report has a "Storage I/O" line for each tool with the bytes it
+  wrote.
+- **PC conversion kit**: [Convert on a PC](#convert-on-a-pc).
 
 ## What it enables
 
@@ -34,13 +88,14 @@ building the APK are developer tasks performed separately on a workstation.
 - **Baked-in LoRAs:** merge supported UNet adapters before quantization, with an
   independent strength for each adapter.
 - **On-phone QNN compilation:** run the ARM64 QAIRT context generator inside the
-  Android app, with storage-backed allocation for large SDXL compilation jobs.
+  Android app, with storage-backed allocation for large SDXL compilation jobs
+  (at a cost in flash writes, [below](#sdxl-on-the-phone-writes-about-03-tb-to-flash)).
 - **SD1.5 inpainting models:** 9-channel inpainting checkpoints (the
   "-inpainting" releases) are detected and converted automatically. Any plain
   SD1.5 checkpoint can also be converted *as* an inpainting model: the app adds
   the official SD1.5 inpainting difference to it on the phone.
 - **SD1.5 Swap (experimental):** *Convert as → SD1.5 Swap* builds the UNet with
-  LoRA (rank 64, 160 layers), ControlNet residuals and — since 1.0.7 —
+  LoRA (rank 64, 160 layers), ControlNet residuals and (since 1.0.7)
   IP-Adapter image-prompt K/V as graph **inputs**, so
   [Nightmare Mobile](https://github.com/AbrahamPaulJ/nightmare-mobile) picks LoRAs,
   canny / depth / openpose ControlNets and a reference picture (IP-Adapter Plus or
@@ -49,8 +104,8 @@ building the APK are developer tasks performed separately on a workstation.
   twice as long. 512×512. Exports from 1.0.6 keep working without a reference
   picture. Details: [docs/SD15-LORA-CN-TEMPLATE.md](docs/SD15-LORA-CN-TEMPLATE.md).
 - **SDXL Swap (1.0.11; ControlNet and IP-Adapter 1.0.12):** *Convert as → SDXL Swap*
-  builds an SDXL checkpoint into the SDXL Swap template — calibrated on
-  Illustrious-XL, NoobAI-XL v-pred and SDXL base, prompts up to 462 tokens, with
+  builds an SDXL checkpoint into the SDXL Swap template (calibrated on
+  Illustrious-XL, NoobAI-XL v-pred and SDXL base), prompts up to 462 tokens, with
   **LoRA**, **ControlNet** and **IP-Adapter** as graph inputs, each ticked or left
   out per conversion (a feature left out costs nothing). LoRA slows every render by
   about 30% in our phone measurements. ControlNet (canny / depth / openpose) and
@@ -60,7 +115,9 @@ building the APK are developer tasks performed separately on a workstation.
   results (Plus untested). **Inpaint** is in the template but not offered: SDXL Swap
   inpaint conversions render blotchy fills. Every export carries a
   `swap_features.json` manifest, so Nightmare shows what a conversion can take. A
-  LoRA-only export needs Nightmare Mobile 1.6.096 or newer. Details:
+  LoRA-only export needs Nightmare Mobile 1.6.096 or newer. Speed LoRAs
+  work only partly through Swap's run-time LoRA; bake them into a plain export
+  ([Speed LoRAs](#speed-loras)). Details:
   [docs/SDXL-SWAP-TEMPLATE.md](docs/SDXL-SWAP-TEMPLATE.md).
 - **Clip skip 1 or 2:** choose how SD1.5 text encoders are built. 2 is the
   default and matches earlier exports; 1 uses the full text encoder.
@@ -86,7 +143,10 @@ Output models work only with:
 - [Nightmare Mobile](https://github.com/AbrahamPaulJ/nightmare-mobile)
 
 Import the exported ZIP through either app's custom-model workflow. SD1.5
-exports, including inpainting models, need Nightmare Mobile **1.6.033 or later**.
+exports, including inpainting models, need Nightmare Mobile **1.6.033 or later**
+(float32 VAE). An export with a baked DMD2 LoRA opens at the LCM Trailing (DMD2)
+sampler in Nightmare Mobile **1.6.360 or later**; older versions ignore that
+default ([Speed LoRAs](#speed-loras)).
 Inpainting in Fancy-Ai is untested. Device and QNN runtime compatibility still
 apply.
 
@@ -129,6 +189,8 @@ compatibility and quality must be established for each model family.
 | **LoRA conversion fixes confirmed**         | Latest test APK reported working after DMD2 mapping, compiler allocation and workspace fixes                   |
 | **SD1.5 inpainting on the phone**           | DreamShaper 8 inpainting, DreamShaper 8 base and CuteYukiMix converted in the app and inpainted in Nightmare Mobile; phone and PC builds render byte-identical images |
 | **Low-RAM compile**                         | Compiler RAM 2.89 GB → 0.03 GB on Galaxy S25 Ultra with an identical output; not yet run on an 8 GB phone     |
+| **Today's SDXL conversion in the app**      | Galaxy S25 Ultra, WAI-REALISM-Illustrious v1.0, 1 December 2026: 60 min 28 s including the one-time VAE build (21.4 min); 40 min 38 s with the VAE cached |
+| **Today's SD1.5 conversion in the app**     | Galaxy S25 Ultra, DreamShaper 8, 1 December 2026: 176.6 s; 20-step 512 px render 3.5 to 4.0 s in Nightmare Mobile |
 
 These are individual measurements and tester reports. The 117 s and 437 s
 figures are historical baselines, **not timings for today's full-component
@@ -141,18 +203,72 @@ pipeline**. [Results, methodology and remaining measurements](docs/RESULTS.md).
    picker or a file manager such as MiXplorer.
 3. Confirm the prediction type. Checkpoint metadata selects it when available;
    epsilon remains the fallback for older files.
-4. For SD1.5, choose *Text-to-image* or *Inpainting* and a clip skip.
-5. Optionally add UNet LoRAs and set their strengths.
-6. Start conversion and import `Download/npuforge/<name>.zip` into **Fancy-Ai**
+4. For SD1.5, choose *Text-to-image* or *Inpainting*, a clip skip and,
+   optionally, the extra sizes.
+5. Optionally add LoRAs and set their strengths (1.0 by default).
+6. Optionally pick *Build for* an older chip, and *Export as* Zip or Folder.
+7. Start conversion and import `Download/npuforge/<name>.zip` into **Fancy-Ai**
    or **Nightmare Mobile**.
 
 The current app targets Android 13+ on ARM64 Snapdragon devices: Snapdragon 8
 Gen 1 or newer for SD1.5, 8 Gen 3 or newer for SDXL. Snapdragon 888 and older are
-not supported. **Convert on the phone you will generate on:** the compiler builds
-for the chip it runs on, so an export from a newer chip will not load on an older
-one. The Galaxy S25 Ultra with 12 GB RAM is the main demonstrated device. Available memory, storage,
-firmware and compiler behavior matter; installed RAM alone does not establish
-compatibility. Export **Save full troubleshooting log** when reporting a failure.
+not supported, and the app refuses them before a conversion starts. **Convert on
+the phone you will generate on**, or use *Build for*: the compiler builds for the
+chip it runs on, so an export from a newer chip will not load on an older one.
+The Galaxy S25 Ultra with 12 GB RAM is the main demonstrated device. Available
+memory, storage, firmware and compiler behavior matter; installed RAM alone does
+not establish compatibility. Export **Save full troubleshooting log** when
+reporting a failure.
+
+### SDXL on the phone writes about 0.3 TB to flash
+
+An SDXL UNet compile needs more memory than a phone can spare, so the app keeps
+the compiler's working memory in files, and the compiler rewrites it constantly.
+Measured on a Galaxy S25 Ultra (1 December 2026): one SDXL conversion wrote
+**328 GB** to the phone's storage, 310 GB of it in the 37-minute UNet compile.
+That is wear on the phone's flash with every SDXL conversion; how much of a
+particular phone's rated endurance it uses depends on that phone and was not
+measured. A variant that keeps part of the working memory in RAM cut writes
+about 6.6 times in tests, but no compile with it has finished yet, so it is off.
+
+- **For SDXL, prefer the [PC kit](#convert-on-a-pc).** It builds the same
+  export on an x86_64 PC with no flash wear on the phone.
+- If you convert SDXL on the phone, keep 14 GB free (the app checks) and read
+  the report's "Storage I/O" lines, which give the bytes each tool wrote.
+- SD1.5 conversions on phones with 10 GB of RAM or more compile in memory. On
+  low-RAM phones the SD1.5 UNet compile uses the same file-backed memory; its
+  writes have not been measured.
+
+### Speed LoRAs
+
+Speed (step-distilled) LoRAs such as DMD2, LCM-LoRA, SDXL-Lightning, Hyper-SD
+and Turbo save time only by needing fewer UNet calls: 4 to 8 steps at CFG 1
+against 40 calls at 20 steps and CFG 7.5.
+
+- **Bake them into a plain export**, at strength 1.0. Baked, the whole LoRA
+  reaches the UNet (788 of 788 modules for the seven public SDXL speed LoRAs
+  checked). A Swap export's run-time LoRA carries only part of the effect: in
+  the x86 HTP simulator it delivered 27 to 42% of DMD2's per-step effect, and in
+  emulated renders Lightning 4-step went soft and washed out.
+- **A baked speed LoRA sets the export's defaults** (`config.json`) when the
+  file name or its metadata names it:
+
+  | LoRA | Sampler | Steps | CFG |
+  |---|---|---|---|
+  | DMD2 | LCM Trailing (DMD2) | 8 | 1 |
+  | LCM-LoRA | LCM | 8 | 1 |
+  | SDXL-Lightning N-step | DPM++ 2M | N | 1 |
+  | Hyper-SD N-step | DPM++ 2M | N (8 if unnamed) | 1 |
+  | Hyper-SD N-step CFG | DPM++ 2M | N (12 if unnamed) | 5 |
+  | Turbo | DPM++ 2M | 8 | 1 |
+
+- **These defaults need Nightmare Mobile 1.6.360 or later.** LCM Trailing is new
+  there; an older Nightmare ignores an unknown sampler and opens a DMD2 export
+  at its own default, so pick LCM by hand. Do not use Euler with DMD2. 1.6.360
+  also fixes the Euler, Euler A and DPM++ SDE timesteps that made Lightning
+  grainy at 4 to 8 steps.
+- These are host, GPU and simulator results on SDXL base; a baked export with
+  these defaults has not been rendered on a phone yet.
 
 ## Convert on a PC
 
@@ -170,8 +286,11 @@ It writes one export zip per target, the zip the app would write, with its
 own manifest marker (`npuforge-pc`). The kit runs the app's own templates and
 converters. Its packs were byte-identical to the APK converters' on
 DreamShaper 8, and its contexts report the requested HTP arch and SoC model.
-PC exports have not been loaded on a phone yet. Targets, options and how it
-works: [docs/PC.md](docs/PC.md).
+One PC-made SD1.5 export (v79) imported into Nightmare Mobile and rendered
+bit-identically to the phone's own export; PC-made SDXL, Swap and older-chip
+exports have not been loaded on a phone yet. An SDXL conversion needs about
+16 GB of RAM on the PC (18 GB for SDXL Swap) and causes no flash wear on the
+phone. Targets, options and how it works: [docs/PC.md](docs/PC.md).
 
 ## Build and test
 
@@ -199,13 +318,15 @@ See [build instructions](docs/BUILD.md), [test coverage](docs/TESTING.md), and
 
 ## Current scope
 
-- SD1.5 at 512 × 512 (text-to-image and 9-channel inpainting) and SDXL at
-  1024 × 1024; complete LDM-layout F16/F32/BF16 checkpoints, including mixed
+- SD1.5 at 512 × 512 (text-to-image and 9-channel inpainting; plain SD1.5 also
+  at 512 × 768 and 768 × 512) and SDXL at 1024 × 1024; complete LDM-layout F16/F32/BF16 checkpoints, including mixed
   weight dtypes. BF16 input is expanded to FP32;
   compiled graph precision is unchanged.
 - Supported UNet LoRA layers include attention, ResNets and sampler convolutions.
-  Unmatched tensors produce a warning; matched layers still merge. Text-encoder
-  LoRAs and complete DoRA/LyCORIS semantics are not supported.
+  Unmatched tensors produce a warning; matched layers still merge. Kohya
+  text-encoder LoRAs merge into the checkpoint's CLIPs (host-tested only; not
+  for Swap exports). PEFT-format adapters and complete DoRA/LyCORIS semantics
+  are not supported.
 - Checkpoint-owned components address weight mismatches. They cannot guarantee
   that the fixed activation calibration suits every fine-tune.
 - SDXL inpainting models and other resolutions need new templates; see the
@@ -214,13 +335,20 @@ See [build instructions](docs/BUILD.md), [test coverage](docs/TESTING.md), and
 
 ### Known issues
 
-- **Snapdragon 8s Gen 4 (SM8735) cannot convert SD1.5.** Its NPU has no fp16
-  support. The SD1.5 VAE graphs compute in fp16, so conversion stops at the VAE
-  encoder; the app reports this instead of a raw compiler error. The UNet is
-  likely affected too: models compiled with QAIRT 2.49 and newer have been
-  rejected on this chip, while QAIRT 2.28 builds run. A fix needs integer
-  (quantized) VAE graphs and a QAIRT 2.28 compile path; it is planned, not
-  scheduled ([roadmap](ROADMAP.md)).
+- **8s Gen 4 and 8s Gen 3 (SM8735, SM8635) are untested.** Their SD1.5
+  conversions now use the integer VAE, but no conversion or render has run on
+  either chip. Earlier reports also saw QAIRT 2.49 and newer UNets rejected on
+  the SM8735. On the SM8635 the phone's own conversion keeps the templates'
+  8 MB VTCM setting for its 2 MB NPU, which may not load; a newer phone's
+  *Build for: v73, 2 MB* or the PC kit's `v73_2mb` target builds for 2 MB.
+  SDXL is not available on these chips.
+- **SDXL conversion on the phone is slow and writes heavily to flash**: about
+  40 minutes and 0.3 TB on a Galaxy S25 Ultra
+  ([above](#sdxl-on-the-phone-writes-about-03-tb-to-flash)).
+- **231-token SD1.5 prompts** compile but no generating app reads them yet.
+- **SDXL Swap inpaint** is not offered (blotchy fills), and the SDXL VAE
+  encoder built on the phone has not yet been used by an img2img or inpaint
+  render.
 
 [Complete compatibility notes](docs/LIMITS.md) · [Roadmap](ROADMAP.md)
 

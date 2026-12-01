@@ -110,8 +110,15 @@ run under qemu through `aload_run`) on one checkpoint.
 
 ## Measurements
 
-Host checks, 1 December 2026; **no PC export has been loaded on a phone yet**.
-Details in [notes/2026-12-01-pc-conversion.md](../notes/2026-12-01-pc-conversion.md).
+Host checks, 1 December 2026, and one phone check. Details in
+[notes/2026-12-01-pc-conversion.md](../notes/2026-12-01-pc-conversion.md).
+
+- **Phone (S25 Ultra, v79, Nightmare Mobile 1.6.359, 2026-12-01):** a
+  DreamShaper 8 export made by the kit for v79 imported and rendered two
+  prompts bit-identically to the phone's own export of the same checkpoint
+  ([notes/2026-12-01-phone-tests-3.md](../notes/2026-12-01-phone-tests-3.md) §3).
+  No PC-built SDXL, Swap, inpaint or older-arch export has been loaded on a
+  phone yet.
 
 - Packs and CLIP files from the kit's x86 converters were byte-identical to the
   APK's own converters (run under qemu) for DreamShaper 8 and sd_xl_base_1.0,

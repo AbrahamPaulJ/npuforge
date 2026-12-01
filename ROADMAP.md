@@ -14,15 +14,16 @@ fp16-fix, and can build SD1.5 exports for older chips. Measured results are in
    and DPM++ SDE trailing timesteps are off by one step (no t = 999 at 4 to 8
    steps), which hurts distilled speed LoRAs. The fix is in a Nightmare branch,
    not released ([notes/2026-12-01-speed-loras.md](notes/2026-12-01-speed-loras.md) §3).
-2. **Then npuforge** (branch `sdxl-swap`, everything since 1.0.12): SDXL VAE
+2. **Then npuforge 1.0.13** (prepared on `sdxl-swap` 2 December, awaiting
+   approval; everything since 1.0.12): SDXL VAE
    built on the phone (removes the grey dots and the v73 decode failure),
    *Build for* older chips with the integer VAE, SD1.5 extra sizes and the
    231-token patch, the pre-v69 chip refusal, folder export, LoRA default 1.0
    and the speed-LoRA `config.json`, the free-storage gates.
-3. **Then switch the DMD2 `config.json`** from `lcm` to Nightmare's new
-   `lcm_trailing` sampler, closer to the timesteps DMD2 was distilled on
-   (999/749/499/249; LCM gives 999/759/499/259 at 4 steps). Only after that
-   Nightmare release exists: Nightmare drops an unknown `default_scheduler`.
+3. **Done in 1.0.13: the DMD2 `config.json` names `lcm_trailing`**, Nightmare
+   1.6.360's sampler on the timesteps DMD2 was distilled on (999/749/499/249;
+   LCM gives 999/759/499/259 at 4 steps). Older Nightmare drops the unknown
+   `default_scheduler`, so 1.0.13 must not ship before 1.6.360.
 
 ### 2. Finish the SDXL compile with part of the heap in RAM (all files: 0.3 TB per conversion)
 
