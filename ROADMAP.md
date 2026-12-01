@@ -24,17 +24,23 @@ fp16-fix, and can build SD1.5 exports for older chips. Measured results are in
    (999/749/499/249; LCM gives 999/759/499/259 at 4 steps). Only after that
    Nightmare release exists: Nightmare drops an unknown `default_scheduler`.
 
-### 2. Cut the storage-backed allocator's flash writes (measured: 0.3 TB per SDXL conversion)
+### 2. Finish the SDXL compile with part of the heap in RAM (all files: 0.3 TB per conversion)
 
-A shell compile of one Anima DiT part at 1024 px wrote 637 GB in 42 min with
-this allocator before it was stopped (phone, 2026-12-01; docs/LIMITS.md §Device
-and resource limits). The SDXL UNet compile wrote 309.7 GB in 36.6 min
-in the app (notes/2026-12-01-phone-tests-3.md). Next: try the compile with the
-ordinary allocator on a 12 GB phone; record
-`/proc/<pid>/io` `write_bytes` per stage in the conversion report, and if SDXL
-is also far above its heap size, change the heap's dirty-page behaviour (reuse
-freed slabs before growing, keep small-object pools in anonymous memory, back
-only large blocks with files).
+With every heap page on files the SDXL UNet compile writes about 300 GB (app
+309.7 GB in 36.6 min, shell 300.2 GB in 1,196 s; S25 Ultra). The ordinary
+allocator runs out of headroom on a 12 GB phone in use after 55 s. An anonymous
+share for blocks over 1 MiB (the scratch) cut writes about 6.6x and reached the
+compile's last phase in 600 s with 46.5 GB written, but no such compile has
+finished: the last phase takes about 2 GB outside the heap and the test's 1.5 GB
+MemAvailable guard stopped each run; a 4,000 MiB share wrote nearly as much as
+all files, and two runs vanished at about 460 s with no exit record
+(notes/2026-12-01-heap-writes.md). The app has the plan (`Converter.heapPlan`,
+fallback to all files after a kill) but keeps it off (`HEAP_RAM_SHARE`); bytes
+written per tool are now in the report. Next: find what ends the runs at 460 s,
+then finish one 6,000 MiB compile on an idle phone (or with the share released
+before the last phase) and compare its `unet.bin` with the all-files output
+(MD5 `008c441a...`; two compiles normally differ by about 2 bytes) before
+switching the plan on.
 
 ### 3. Speed LoRAs (rented-host run in progress)
 

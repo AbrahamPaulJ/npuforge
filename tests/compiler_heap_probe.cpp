@@ -372,6 +372,94 @@ static void crash() {
     require(false, "SIGABRT did not terminate process");
 }
 
+// Run with QNN_COMPILER_HEAP_ANON_MIB=64: mapping capacity up to 64 MiB stays
+// anonymous, the rest is file-backed, and freed capacity returns to the budget.
+static constexpr size_t block_count = 24;
+static void* blocks[block_count];
+
+static void budget() {
+    for (size_t i = 0; i < 1000; ++i) {
+        small_objects[i] = std::malloc(40);
+        require(small_objects[i] != nullptr, "budget small malloc");
+        fill(small_objects[i], 40, i);
+    }
+    void* pooled = std::malloc(64 * 1024);
+    require(pooled != nullptr, "budget pooled malloc");
+    fill(pooled, 64 * 1024, 7);
+    const auto early = mappings();
+    require(!backed(early, small_objects[0], 40), "small object within budget is file-backed");
+    require(!backed(early, pooled, 64 * 1024), "pooled block within budget is file-backed");
+    // 16 MiB of slabs is used; 4 MiB blocks fill the other 48 MiB, then spill to files.
+    const size_t block = 4 * 1024 * 1024;
+    for (size_t i = 0; i < block_count; ++i) {
+        blocks[i] = std::malloc(block);
+        require(blocks[i] != nullptr, "budget block malloc");
+        fill(blocks[i], block, 100 + i);
+    }
+    // Startup allocations (a C++ runtime's exception pool) may hold one more slab.
+    const auto full = mappings();
+    size_t anonymous = 0;
+    while (anonymous < block_count && !backed(full, blocks[anonymous], block)) ++anonymous;
+    require(anonymous >= 10 && anonymous <= 12, "blocks inside the 64 MiB budget are not anonymous");
+    for (size_t i = anonymous; i < block_count; ++i)
+        require(backed(full, blocks[i], block), "blocks beyond the budget are not file-backed");
+    for (size_t i = 0; i < block_count; ++i) {
+        verify(blocks[i], block, 100 + i);
+        std::free(blocks[i]);
+    }
+    // Freed anonymous capacity is available again.
+    for (size_t i = 0; i < anonymous; ++i) {
+        blocks[i] = std::calloc(block, 1);
+        zeroed(blocks[i], block);
+    }
+    const auto again = mappings();
+    for (size_t i = 0; i < anonymous; ++i) {
+        require(!backed(again, blocks[i], block), "freed budget not reused");
+        std::free(blocks[i]);
+    }
+    verify(pooled, 64 * 1024, 7);
+    std::free(pooled);
+    for (size_t i = 0; i < 1000; ++i) {
+        verify(small_objects[i], 40, i);
+        std::free(small_objects[i]);
+    }
+}
+
+// Run with QNN_COMPILER_HEAP_PUNCH=1 and no anonymous budget: freed pooled file
+// pages are dropped, and nothing still live may be touched by that.
+static void punch() {
+    const size_t block = 64 * 1024;
+    for (size_t i = 0; i < block_count; ++i) {
+        blocks[i] = std::malloc(block);
+        require(blocks[i] != nullptr, "punch block malloc");
+        fill(blocks[i], block, 300 + i);
+    }
+    require(backed(mappings(), blocks[0], block), "pooled block is not file-backed");
+    for (size_t i = 0; i < block_count; i += 2) std::free(blocks[i]);
+    for (size_t i = 1; i < block_count; i += 2) verify(blocks[i], block, 300 + i);
+    for (size_t i = 0; i < block_count; i += 2) {
+        blocks[i] = std::calloc(block, 1);
+        zeroed(blocks[i], block);
+        fill(blocks[i], block, 400 + i);
+    }
+    for (size_t i = 0; i < block_count; ++i) {
+        verify(blocks[i], block, (i % 2 ? 300 : 400) + i);
+        std::free(blocks[i]);
+    }
+    // A small slab that empties is kept and punched; it must serve new objects intact.
+    for (int round = 0; round < 3; ++round) {
+        for (size_t i = 0; i < 1000; ++i) {
+            small_objects[i] = std::malloc(40);
+            require(small_objects[i] != nullptr, "punch small malloc");
+            fill(small_objects[i], 40, i + round);
+        }
+        for (size_t i = 0; i < 1000; ++i) {
+            verify(small_objects[i], 40, i + round);
+            std::free(small_objects[i]);
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     require(argc == 2, "scenario required");
     Dl_info origin{};
@@ -386,6 +474,8 @@ int main(int argc, char** argv) {
     else if (std::strcmp(argv[1], "threads") == 0) threads();
     else if (std::strcmp(argv[1], "foreign") == 0) foreign();
     else if (std::strcmp(argv[1], "crash") == 0) crash();
+    else if (std::strcmp(argv[1], "budget") == 0) budget();
+    else if (std::strcmp(argv[1], "punch") == 0) punch();
     else require(false, "unknown scenario");
     std::printf("%s OK\n", argv[1]);
 }

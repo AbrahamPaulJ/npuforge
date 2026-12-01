@@ -178,8 +178,8 @@ increase inference memory; its isolated cost has not been measured.
 including their VAE and UNet compilation stages, and into the SD1.5 UNet
 compiles on phones reporting under 10 GiB ([LIMITS.md](LIMITS.md)). It hooks C and C++ allocation
 APIs and backs ordinary allocations with unlinked, preallocated files using
-`MAP_SHARED`. Direct SDK mappings and GPU/NPU-owned buffers are outside this
-interception path.
+`MAP_SHARED`, except for an optional anonymous share (below). Direct SDK
+mappings and GPU/NPU-owned buffers are outside this interception path.
 
 The kernel can reclaim and reload file-backed pages. This requires free storage
 and incurs I/O; it does not create physical RAM or eliminate allocation failures.
@@ -190,15 +190,35 @@ the encoder. Each storage-backed compile now checks free space first (SDXL UNet
 14 GB, SDXL VAE 8 GB; `Converter.heapStorageNeed`); the earlier check asked for
 about 1.3 GB.
 
-Flash writes are the open cost. A shell compile of an Anima DiT part at 1024 px
-with this allocator (not an app feature) turned I/O bound on its own heap files
-and had written 637 GB in 42 min when it was stopped
-([notes/2026-12-01-phone-tests-2.md](../notes/2026-12-01-phone-tests-2.md)).
-An SDXL UNet compile does too: 309.7 GB written in 36.6 min in the app on the
-S25 Ultra (whole conversion 328 GB;
-[notes/2026-12-01-phone-tests-3.md](../notes/2026-12-01-phone-tests-3.md)),
-against a 12,640 MiB heap peak. The conversion report does not record bytes
-written yet.
+Flash writes are the open cost. File-backed heap pages are ordinary dirty page
+cache, which the phone writes back within seconds, and the compiler churns its
+memory: an SDXL UNet compile on the S25 Ultra wrote 309.7 GB in 36.6 min in the
+app ([notes/2026-12-01-phone-tests-3.md](../notes/2026-12-01-phone-tests-3.md))
+and 300.2 GB in 1,196 s from the shell, against a 12,640 MiB heap peak. Most of
+it is scratch: in 10 min the compiler allocated 152 GB in blocks over 1 MiB and
+freed 143.7 GB of it within a second, with about 8 GB live. A shell compile of an
+Anima DiT part at 1024 px (not an app feature) wrote 637 GB in 42 min before it
+was stopped ([notes/2026-12-01-phone-tests-2.md](../notes/2026-12-01-phone-tests-2.md)).
+
+Anonymous share (`QNN_COMPILER_HEAP_ANON_MIB`, `QNN_COMPILER_HEAP_SLAB_ANON_MIB`,
+`QNN_COMPILER_HEAP_PUNCH`; unset = every mapping on files): mappings stay
+anonymous (RAM and compressed swap) up to the budget, slabs up to their own cap,
+and only the rest is file-backed. With 6,000 MiB (4,000 for slabs) the UNet
+compile wrote 24.6 to 24.9 GB by 400 s of compiler CPU against 164.2 GB for all
+files, and reached the last phase in 600 s with 46.5 GB written (all files:
+1,090 s, 278.8 GB). **No compile with a share has finished**: on the in-use
+phone each was stopped by the shell test's 1.5 GB MemAvailable guard when the
+last phase takes about 2 GB outside the heap, so the output has not been
+compared. The plain allocator (no preload) hit the same guard at 55 s.
+A 4,000 MiB share wrote nearly as much as all files, and two runs vanished at
+about 460 s without an exit record. Measurements and the per-variant table:
+[notes/2026-12-01-heap-writes.md](../notes/2026-12-01-heap-writes.md). The app
+has the plan (`Converter.heapPlan`, MemTotal minus 5 GiB, retry with all files
+after a kill) but keeps it off (`HEAP_RAM_SHARE = false`), so its compiles are
+all on files as before.
+Every tool run's bytes written and read are in the conversion report
+("Storage I/O of ...").
+
 The current allocator handles three size ranges:
 
 - Requests below 8 KiB use 32 small-object size classes, starting at 16 bytes,
@@ -209,6 +229,13 @@ The current allocator handles three size ranges:
   Empty slabs release their mappings and backing.
 - Requests outside the supported pooling size/alignment classes use individual
   mappings.
+
+Each slab or mapping is anonymous or file-backed when it is created, by the
+budget above; freed blocks reuse their slab's backing. `QNN_COMPILER_HEAP_PUNCH=1`
+drops the pages of freed file-backed pooled blocks (`MADV_REMOVE`); it made no
+measurable difference to the UNet compile's writes. A summary line every 60 s and
+at exit gives allocation totals per range, lifetimes of freed blocks and peaks by
+backing.
 
 Indexed ownership lookup uses 4,096 buckets. Process exit releases remaining
 unlinked backing files. The build must preserve `-fno-builtin` and the `LIBC`

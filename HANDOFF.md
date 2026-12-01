@@ -53,9 +53,16 @@ int8 blocks at 1024, 61 min to compile one block): notes/2026-12-01-moss-qnn-blo
 
 ## Next step
 
-An SDXL UNet compile writes about 310 GB to flash (36.6 min; the whole
-conversion 328 GB, notes/2026-12-01-phone-tests-3.md). Fix the heap's dirty-page
-behaviour and add `write_bytes` to the conversion report before releasing.
+An SDXL UNet compile writes about 300 GB to flash with the all-files heap
+(app 309.7 GB in 36.6 min; shell 300.2 GB in 1,196 s). The uncommitted change
+on `sdxl-swap` adds an anonymous share to the heap (`QNN_COMPILER_HEAP_ANON_MIB`)
+and a plan for it in `Converter.heapPlan`, **switched off** because no compile
+with it finished (about 6.6x fewer writes through two thirds of the compile,
+then stopped by the shell guard or vanished at about 460 s;
+[notes/2026-12-01-heap-writes.md](notes/2026-12-01-heap-writes.md)), plus bytes
+written per tool in the conversion report. Not yet done: one in-app SDXL
+conversion with the installed preview to read those "Storage I/O" lines
+(ROADMAP §2).
 Otherwise release in the order in [ROADMAP.md](ROADMAP.md) §1: Nightmare with
 its few-step sampler fix, then npuforge (bump `versionName`, `assembleRelease`,
 signed), then switch the DMD2 `config.json` to `lcm_trailing`.

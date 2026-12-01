@@ -18,6 +18,10 @@ class ConversionReport(private val context: Context, model: String) : AutoClosea
         "conversion-${System.currentTimeMillis()}-${UUID.randomUUID()}.txt")
     private val writer = file.bufferedWriter()
     private val started = SystemClock.elapsedRealtime()
+    /** This process's storage counters at the start, for the whole-conversion total at [close]. */
+    private val startIo = ProcIo.read("self")
+    /** The last `/proc/<pid>/io` sample of each tool process, by pid. */
+    private val childIo = java.util.concurrent.ConcurrentHashMap<Long, ProcIo>()
 
     init {
         val app = context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
@@ -58,6 +62,10 @@ class ConversionReport(private val context: Context, model: String) : AutoClosea
         } catch (e: IOException) {
             record("pid=$pid memory_mappings unavailable: ${e.message}")
         }
+        ProcIo.read(pid.toString())?.let { io ->
+            childIo[pid] = io
+            record("pid=$pid io: read_bytes=${io.readBytes} write_bytes=${io.writeBytes} cancelled_write_bytes=${io.cancelledWriteBytes}")
+        }
         for (name in listOf("status", "oom_score", "oom_score_adj")) {
             try {
                 val contents = File("/proc/$pid/$name").readText()
@@ -71,6 +79,9 @@ class ConversionReport(private val context: Context, model: String) : AutoClosea
             }
         }
     }
+
+    /** The last io sample of tool process [pid], removed so the map does not grow. */
+    fun takeChildIo(pid: Long?): ProcIo? = pid?.let { childIo.remove(it) }
 
     fun exitDetails(pid: Int) {
         try {
@@ -94,5 +105,13 @@ class ConversionReport(private val context: Context, model: String) : AutoClosea
     }
 
     @Synchronized
-    override fun close() = writer.close()
+    override fun close() {
+        val end = ProcIo.read("self")
+        if (startIo != null && end != null) {
+            val total = end - startIo
+            record(ProcIo.summary("the whole conversion (app and its tools)",
+                (SystemClock.elapsedRealtime() - started) / 1000, total, null))
+        }
+        writer.close()
+    }
 }

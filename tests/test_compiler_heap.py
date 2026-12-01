@@ -40,10 +40,11 @@ class CompilerHeapTest(unittest.TestCase):
             if result.returncode:
                 raise RuntimeError(result.stdout + result.stderr)
 
-    def run_probe(self, scenario, *, crash=False):
+    def run_probe(self, scenario, *, crash=False, **variables):
         with tempfile.TemporaryDirectory(prefix="compiler-heap-backing-") as backing:
             environment = os.environ.copy()
             environment.update(LD_PRELOAD=str(self.library), QNN_COMPILER_HEAP_DIR=backing)
+            environment.update(variables)
             result = subprocess.run([str(self.probe), scenario], env=environment,
                                     capture_output=True, text=True, timeout=25)
             self.assertEqual(result.returncode, -signal.SIGABRT if crash else 0,
@@ -70,6 +71,22 @@ class CompilerHeapTest(unittest.TestCase):
 
     def test_foreign_libc_allocations_keep_their_contents(self):
         self.run_probe("foreign")
+
+    def test_anonymous_budget_then_files(self):
+        result = self.run_probe("budget", QNN_COMPILER_HEAP_ANON_MIB="64")
+        self.assertIn("anonymous budget 64 MiB", result.stderr)
+        self.assertRegex(result.stderr, r"summary at exit: allocated .* punch failures 0")
+
+    def test_whole_heap_anonymous_needs_no_directory(self):
+        # The app's budget for phones with enough RAM; also the full contract suite.
+        # "small" is left out: it asserts file backing by design.
+        for scenario in ("boundaries", "alignment", "cpp", "threads", "foreign"):
+            self.run_probe(scenario, QNN_COMPILER_HEAP_ANON_MIB="1000000000", QNN_COMPILER_HEAP_DIR="/nonexistent")
+
+    def test_punched_pooled_blocks_keep_live_neighbours(self):
+        result = self.run_probe("punch", QNN_COMPILER_HEAP_PUNCH="1")
+        self.assertIn("freed pooled file pages punched", result.stderr)
+        self.assertRegex(result.stderr, r"punch failures 0")
 
     def test_crash_report_captures_mappings_and_preserves_signal(self):
         result = self.run_probe("crash", crash=True)

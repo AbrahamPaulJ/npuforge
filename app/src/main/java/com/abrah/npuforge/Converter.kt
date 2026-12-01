@@ -262,6 +262,8 @@ object Converter {
         val pb = ProcessBuilder(cmd).directory(cwd).redirectErrorStream(true)
         pb.environment().putAll(env)
         report.record("command=${cmd.joinToString(" ")}; cwd=$cwd; environment=$env")
+        val ioBefore = ProcIo.read("self")
+        val startedAt = System.nanoTime()
         val p = pb.start()
         // Android UNIXProcess exposes its PID in toString(), not Java 9 Process.pid().
         val pid = Regex("pid=(\\d+)").find(p.toString())?.groupValues?.get(1)?.toLongOrNull()
@@ -288,6 +290,13 @@ object Converter {
             val rc = runInterruptible(Dispatchers.IO) { p.waitFor() }
             output.join()
             monitor.cancelAndJoin()
+            val ioAfter = ProcIo.read("self")
+            val io = ProcIo.summary(
+                cmd.first().substringAfterLast('/'), (System.nanoTime() - startedAt) / 1_000_000_000,
+                if (ioBefore != null && ioAfter != null) ioAfter - ioBefore else null, report.takeChildIo(pid),
+            )
+            report.record(io)
+            Log.i(TAG, io)
             report.snapshot()
             val signal = when (rc) {
                 134 -> "SIGABRT (abort)"
@@ -404,10 +413,13 @@ object Converter {
      */
     private const val LOW_RAM_BYTES = 10L * 1024 * 1024 * 1024
 
-    fun isLowRam(context: Context): Boolean {
+    fun isLowRam(context: Context): Boolean = totalMem(context) < LOW_RAM_BYTES
+
+    /** RAM Android reports for this phone (MemTotal: 10.85 GiB on a 12 GB S25 Ultra). */
+    fun totalMem(context: Context): Long {
         val memory = ActivityManager.MemoryInfo()
         context.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
-        return memory.totalMem < LOW_RAM_BYTES
+        return memory.totalMem
     }
 
     /**
@@ -613,6 +625,63 @@ object Converter {
         }
     }
 
+    /**
+     * How the storage-backed compiler heap splits one compile between RAM and files
+     * (`QNN_COMPILER_HEAP_ANON_MIB`, `QNN_COMPILER_HEAP_SLAB_ANON_MIB`, native/compiler_heap.c).
+     * [anonymousMib] of mapping capacity stays in anonymous memory (RAM and compressed swap); at
+     * most [slabMib] of it goes to slabs (objects up to 1 MiB), the rest to larger blocks.
+     * Beyond it the heap is file-backed as before.
+     */
+    data class HeapPlan(val anonymousMib: Long, val slabMib: Long)
+
+    /**
+     * ⚠ File-backed heap pages are written to flash within seconds (this phone class writes dirty
+     * pages back past 25 MiB or after 2 s), and the SDXL UNet compiler churns its memory: 310 GB
+     * written for one compile against a 12.6 GiB heap (notes/2026-12-01-heap-writes.md). Measured on the
+     * S25 Ultra (10.85 GiB visible, owner's apps open), shell compiles: the plain allocator (all
+     * anonymous) was stopped at 55 s with MemAvailable under 1.5 GB, so RAM alone does not hold the
+     * compile there. Blocks over 1 MiB are scratch (143 of 152 GB allocated in 10 min was freed within
+     * a second), so the RAM share goes to them first and slabs get at most [SLAB_SHARE_PERCENT] of it.
+     * This plan (5,993 MiB, 4,015 for slabs) reached the compile's last phase in 10 min with 46.5 GB
+     * written, where the all-files heap took 18 min and 279 GB. ⚠ UNPROVEN: no compile with a RAM
+     * share has finished yet. Every one was stopped by the shell test's 1.5 GB MemAvailable guard when
+     * the last phase takes about 2 GB outside the heap (seen in the all-files run too), so the output
+     * has not been compared with the all-files heap's. A smaller share (4,000 MiB, 2,500 for slabs)
+     * wrote more (95 GB by 460 s) and vanished at 460 s without an exit record, as one 6,000 MiB run
+     * did. So [HEAP_RAM_SHARE] is OFF: every compile keeps the whole heap on files, as before this
+     * change. The plan, the kill fallback (below) and the environment variables stay for the next
+     * measurement. Other phone sizes are scaled from that one phone (the reserve left for Android
+     * and apps), not measured.
+     * [disabled]: a compile with a RAM share died with the app before (see [stageCompile]); keep
+     * every byte on files from then on.
+     */
+    internal fun heapPlan(
+        totalMemBytes: Long, isSdxl: Boolean, component: String, disabled: Boolean,
+        enabled: Boolean = HEAP_RAM_SHARE,
+    ): HeapPlan {
+        // The SDXL VAE compiles (built once per phone and cached) are not measured with a RAM share.
+        if (!enabled || !isSdxl || !component.startsWith("unet") || disabled) return HeapPlan(0, 0)
+        val anonymous = (totalMemBytes - HEAP_RAM_RESERVE_BYTES) / (1L shl 20)
+        if (anonymous < MIN_ANONYMOUS_MIB) return HeapPlan(0, 0)
+        return HeapPlan(anonymous, anonymous * SLAB_SHARE_PERCENT / 100)
+    }
+
+    /** Off until a compile with a RAM share finishes and its output matches (notes/2026-12-01-heap-writes.md). */
+    internal const val HEAP_RAM_SHARE = false
+    private const val HEAP_RAM_RESERVE_BYTES = 5_120L shl 20
+    private const val SLAB_SHARE_PERCENT = 67L
+    private const val MIN_ANONYMOUS_MIB = 512L
+
+    /** Present while a compile with a RAM share runs; still there at the next start = it died with the app. */
+    private fun heapAttemptMarker(context: Context) = File(context.filesDir, "compiler-heap-ram-attempt")
+    /** Present once such a compile died: every later compile keeps the whole heap on files. */
+    private fun heapRamDisabledMarker(context: Context) = File(context.filesDir, "compiler-heap-ram-disabled")
+
+    /** A compile failure that a retry with the whole heap on files may avoid: killed, or out of memory. */
+    internal fun memoryFailure(message: String, log: String): Boolean =
+        "(rc 137)" in message ||
+            ("(rc 134)" in message && ("bad_alloc" in log || "allocation failed" in log))
+
     suspend fun stageCompile(
         context: Context,
         pack: File,
@@ -663,6 +732,14 @@ object Converter {
         )
 
         val heap = model.isSdxl || (component.startsWith("unet") && isLowRam(context))
+        val attempt = heapAttemptMarker(context)
+        val disabled = heapRamDisabledMarker(context)
+        if (attempt.exists()) {
+            disabled.writeText("a compile with part of the heap in RAM did not finish\n")
+            attempt.delete()
+        }
+        var plan = if (heap) heapPlan(totalMem(context), model.isSdxl, component, disabled.exists()) else null
+        if (plan != null) report.record("Compiler heap plan for $component: $plan (RAM share disabled=${disabled.exists()})")
         if (heap) {
             val need = heapStorageNeed(model.isSdxl, component)
             if (work.usableSpace < need) {
@@ -674,48 +751,23 @@ object Converter {
             }
         }
         try {
-            run(
-                listOf(
-                    exe.absolutePath,
-                    "--model", File(tpl, modelLib).absolutePath,
-                    "--backend", File(libs, "libQnnHtp.so").absolutePath,
-                    "--output_dir", outDir.absolutePath,
-                    "--binary_file", component,
-                    "--config_file", backend.absolutePath,
-                    "--log_level", "info",
-                ),
-                buildMap {
-                    // `unet_<variant>` too: the extra sizes peak higher than the main UNet (S25 Ultra,
-                    // 2026-12-01: 512x768 6.83 GiB, 768x512 6.20 GiB against 4.90 GiB at 512x512).
-                    if (heap) {
-                        put("LD_PRELOAD", File(libs, "libcompiler_heap.so").absolutePath)
-                        put("QNN_COMPILER_HEAP_DIR", work.absolutePath)
-                    }
-                    // ⚠⚠ /vendor/lib64 is NOT optional. libQnnHtpV<arch>Stub.so links
-                    // against the vendor FastRPC client libcdsprpc.so, which is not
-                    // in an app's default linker namespace -- dlopen fails, the
-                    // transport never comes up, and QNN reports the useless
-                    // "Device Creation failure". As shell it resolves, which is why
-                    // every /data/local/tmp run worked. The project's own
-                    // run_base.sh has had these paths all along.
-                    put("LD_LIBRARY_PATH", "${libs.absolutePath}:/system/lib64:/vendor/lib64:/vendor/lib64/egl")
-                    // ⚠ The app's own directory is deliberately NOT here. The DSP
-                    // reads this path from its own side and cannot open app-private
-                    // storage, so naming it produced "Device Creation failure" --
-                    // the /data/local/tmp runs worked only because that directory is
-                    // world-readable. The shipping inference server sets this
-                    // variable not at all; the vendor paths are what the DSP needs.
-                    // The DSP reads this path itself, so it names filesDir -- NOT
-                    // nativeLibraryDir, which it cannot open.
-                    put("ADSP_LIBRARY_PATH",
-                        "${dspLibs.absolutePath};/vendor/dsp/cdsp;/vendor/lib/rfsa/adsp;/system/lib/rfsa/adsp;/dsp")
-                    put("QNN_TPL_PACK", pack.absolutePath)
-                    // Swap v3: the features left out of this graph. The feature-gated lib skips
-                    // their ops at compose time, so they cost nothing per render.
-                    if (tplDrop.isNotEmpty()) put("QNN_TPL_DROP", tplDrop)
-                },
-                work, report, onLine,
-            )
+            try {
+                if (plan != null && plan.anonymousMib > 0) attempt.writeText(component)
+                compileOnce(exe, tpl, modelLib, libs, outDir, component, backend, plan, work, dspLibs, pack, tplDrop,
+                    report, onLine)
+            } catch (e: Failure) {
+                if (plan == null || plan.anonymousMib == 0L || !memoryFailure(e.message.orEmpty(), e.log)) throw e
+                // Killed or out of memory with part of the heap in RAM: once more with all of it on
+                // files (the measured, slower path), and the same for every later compile.
+                report.record("Compile with $plan failed (${e.message}); retrying with the whole heap on files")
+                onLine("Retrying the compile with the compiler's memory on storage")
+                disabled.writeText("${e.message}\n")
+                plan = HeapPlan(0, 0)
+                compileOnce(exe, tpl, modelLib, libs, outDir, component, backend, plan, work, dspLibs, pack, tplDrop,
+                    report, onLine)
+            } finally {
+                attempt.delete()
+            }
         } catch (e: Failure) {
             // ⚠ SM8735 (8s Gen 4) is v73 without fp16 execution, and the FP16 VAE graphs
             // fail there: the device rejects their float32 -> float16 conversion node while
@@ -736,6 +788,60 @@ object Converter {
         val output = File(outDir, "$component.bin")
         if (!output.isFile || output.length() == 0L) throw Failure("the generator produced no $component.bin")
         return output
+    }
+
+    /** One generator run for [stageCompile]; [plan] null = no compiler heap (the ordinary allocator). */
+    private suspend fun compileOnce(
+        exe: File, tpl: File, modelLib: String, libs: File, outDir: File, component: String, backend: File,
+        plan: HeapPlan?, work: File, dspLibs: File, pack: File, tplDrop: String,
+        report: ConversionReport, onLine: (String) -> Unit,
+    ) {
+        run(
+            listOf(
+                exe.absolutePath,
+                "--model", File(tpl, modelLib).absolutePath,
+                "--backend", File(libs, "libQnnHtp.so").absolutePath,
+                "--output_dir", outDir.absolutePath,
+                "--binary_file", component,
+                "--config_file", backend.absolutePath,
+                "--log_level", "info",
+            ),
+            buildMap {
+                // `unet_<variant>` too: the extra sizes peak higher than the main UNet (S25 Ultra,
+                // 2026-12-01: 512x768 6.83 GiB, 768x512 6.20 GiB against 4.90 GiB at 512x512).
+                if (plan != null) {
+                    put("LD_PRELOAD", File(libs, "libcompiler_heap.so").absolutePath)
+                    put("QNN_COMPILER_HEAP_DIR", work.absolutePath)
+                    if (plan.anonymousMib > 0) {
+                        put("QNN_COMPILER_HEAP_ANON_MIB", plan.anonymousMib.toString())
+                        put("QNN_COMPILER_HEAP_SLAB_ANON_MIB", plan.slabMib.toString())
+                    }
+                }
+                // ⚠⚠ /vendor/lib64 is NOT optional. libQnnHtpV<arch>Stub.so links
+                // against the vendor FastRPC client libcdsprpc.so, which is not
+                // in an app's default linker namespace -- dlopen fails, the
+                // transport never comes up, and QNN reports the useless
+                // "Device Creation failure". As shell it resolves, which is why
+                // every /data/local/tmp run worked. The project's own
+                // run_base.sh has had these paths all along.
+                put("LD_LIBRARY_PATH", "${libs.absolutePath}:/system/lib64:/vendor/lib64:/vendor/lib64/egl")
+                // ⚠ The app's own directory is deliberately NOT here. The DSP
+                // reads this path from its own side and cannot open app-private
+                // storage, so naming it produced "Device Creation failure" --
+                // the /data/local/tmp runs worked only because that directory is
+                // world-readable. The shipping inference server sets this
+                // variable not at all; the vendor paths are what the DSP needs.
+                // The DSP reads this path itself, so it names filesDir -- NOT
+                // nativeLibraryDir, which it cannot open.
+                put("ADSP_LIBRARY_PATH",
+                    "${dspLibs.absolutePath};/vendor/dsp/cdsp;/vendor/lib/rfsa/adsp;/system/lib/rfsa/adsp;/dsp")
+                put("QNN_TPL_PACK", pack.absolutePath)
+                // Swap v3: the features left out of this graph. The feature-gated lib skips
+                // their ops at compose time, so they cost nothing per render.
+                if (tplDrop.isNotEmpty()) put("QNN_TPL_DROP", tplDrop)
+            },
+            work, report, onLine,
+        )
     }
 
     /**
