@@ -475,9 +475,10 @@ object Converter {
                 work, report, onLine,
             )
         } catch (e: Failure) {
-            // ⚠ SM8735 (8s Gen 4) is v73 without fp16 execution, and the SD1.5 VAE graphs
-            // compute in fp16: the device rejects their float32 -> float16 conversion
-            // node while composing the graph (September 2026 reports).
+            // ⚠ SM8735 (8s Gen 4) is v73 without fp16 execution, and the FP16 VAE graphs
+            // fail there: the device rejects their float32 -> float16 conversion node while
+            // composing the graph (September 2026 reports). SD1.5 now takes the integer VAE on
+            // such a phone ([OldChip.integerVae]), so this is reached only by an unknown fp16-less SoC.
             // The SDXL VAE graphs are FP16 too (SdxlVae), so SDXL stops at the same place.
             if ("FLOAT_16" in e.log && "VALIDATION_ERROR" in e.log) {
                 val family = if (model.isSdxl) "SDXL" else "SD1.5"

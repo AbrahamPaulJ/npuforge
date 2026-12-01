@@ -38,11 +38,13 @@ object OldChip {
      * A target chip family. [socModel] is QNN's SoC model number (QnnTypes.h), [vtcmMb] the
      * graph VTCM size. "v73, 2 MB" is the Snapdragon 8s Gen 3 (SM8635), whose HTP has 2 MB VTCM.
      *
-     * [fp16]: whether QAIRT's compiler accepts FP16 operations for that SoC. ⚠ For SoC model 68
-     * (SM8635) the x86 compiler rejects the VAE graphs' float32 to float16 Convert node
+     * [fp16]: whether QAIRT's compiler accepts FP16 operations for that SoC. For SoC model 68
+     * (SM8635) the x86 compiler rejects the FP16 VAE graphs' float32 to float16 Convert node
      * ("Failed to validate op ... error 0xc26", measured 2026-12-01 with VTCM 2 and 8 alike), as
-     * the phone compiler does on SM8735 (docs/LIMITS.md). Every export compiles an FP16 VAE, so
-     * such a target is not offered: it could never finish an export.
+     * the phone compiler does on SM8735 (docs/LIMITS.md). An SD1.5 export for such a target uses
+     * the integer VAE templates ([integerVae]); the SD1.5 UNet template and both
+     * integer VAE graphs compile for SoC 68 at 2 MB VTCM (host x86 generator, 2026-12-01,
+     * notes/2026-12-01-integer-vae.md). SDXL has no integer VAE, so [allowsSdxl] stays false.
      */
     enum class Target(val id: String, val arch: Int, val socModel: Int, val vtcmMb: Int, val fp16: Boolean = true) {
         V75("v75", 75, 57, 8),
@@ -74,9 +76,38 @@ object OldChip {
         else -> null
     }
 
-    /** Targets this phone can build for: every one older than its own arch that can take an FP16 VAE. */
+    /**
+     * Targets this phone can build for: every one older than its own arch. A target without FP16
+     * ([Target.fp16] false) takes SD1.5 through the integer VAE; SDXL hides it ([allowsSdxl]).
+     */
     fun targetsFor(phoneArch: Int?): List<Target> =
-        if (phoneArch == null) emptyList() else Target.entries.filter { it.arch < phoneArch && it.fp16 }
+        if (phoneArch == null) emptyList() else Target.entries.filter { it.arch < phoneArch }
+
+    /**
+     * Phones whose HTP has no FP16 (QAIRT: "The SocModel doesn't support FP16"): SM8735 (8s Gen 4,
+     * SoC model 85) and SM8635 (8s Gen 3, 68). Measured offline with QAIRT 2.50's x86 compiler,
+     * 2026-12-01; their own SD1.5 exports use the integer VAE.
+     */
+    private val NO_FP16_SOCS = setOf("SM8735", "SM8635")
+
+    /** Whether the HTP of the phone with this `Build.SOC_MODEL` executes FP16. */
+    fun hasFp16(socModel: String): Boolean = socModel !in NO_FP16_SOCS
+
+    /**
+     * Whether an SD1.5 export uses the integer VAE templates (`components_sd15/vae_encoder_int`,
+     * `vae_decoder_int`: int8 weights, uint16 activations, uint16 graph I/O) instead of the FP16
+     * ones: when its contexts are for a SoC without FP16, this phone's own ([hasFp16], from
+     * `Build.SOC_MODEL`) or a [Target] without it. Same checkpoint tensors, recipe format and
+     * native writer as the FP16 VAE; the activation encodings are fixed in the template
+     * (calibrated on four checkpoints, notes/2026-12-01-integer-vae.md). The generating app
+     * reads the uint16 scale and offset from the context (Nightmare does since 1.6.033).
+     */
+    fun integerVae(target: Target?, socModel: String): Boolean =
+        if (target != null) !target.fp16 else !hasFp16(socModel)
+
+    /** The SD1.5 VAE template asset directory for [component] (`vae_encoder` / `vae_decoder`). */
+    fun vaeTemplateDirectory(componentDirectory: String, component: String, target: Target?, socModel: String): String =
+        "$componentDirectory/$component" + if (integerVae(target, socModel)) "_int" else ""
 
     /**
      * SDXL needs v73 or newer, as on the phone itself (8 Gen 1 is refused). ⚠ Also gated on
@@ -85,7 +116,7 @@ object OldChip {
      * after 27 min at 6.6 GB resident plus ~2.9 GB swap on a 12 GB S25 Ultra, which then hung
      * (2026-12-01, notes/2026-12-01-oldchip-e2e.md). Keep it false unless a phone finishes one.
      */
-    fun allowsSdxl(target: Target): Boolean = SDXL_MEASURED && target.arch >= 73
+    fun allowsSdxl(target: Target): Boolean = SDXL_MEASURED && target.arch >= 73 && target.fp16
     private const val SDXL_MEASURED = false
 
     /** The pinned bundle (tools/oldchip_bundle.sh, version 1). */

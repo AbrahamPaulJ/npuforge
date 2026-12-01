@@ -119,6 +119,8 @@ vae_decoder/
   requirements.json
   sources.txt
   htp_config.json
+vae_encoder_int/            (components_sd15 only: integer VAE for chips without fp16,
+vae_decoder_int/             same six files; notes/2026-12-01-integer-vae.md)
 ```
 
 The families use different graphs and resolutions. Authoring instructions are

@@ -5,6 +5,11 @@ Run export with a local standard AutoencoderKL config and checkpoint, then run
 qnn-onnx-converter with --float_bitwidth 16 --float_bias_bitwidth 16 --preserve_io
 and a fixed --input_dim: SD1.5 uses encoder 1,3,512,512 / decoder 1,4,64,64;
 SDXL uses encoder 1,3,1024,1024 / decoder 1,4,128,128.
+An integer SD1.5 VAE (chips without FP16) instead converts with --act_bitwidth 16
+--weights_bitwidth 8 --bias_bitwidth 32 --use_per_channel_quantization
+--preserve_io layout and --quantization_overrides holding fixed activation
+encodings (notes/2026-12-01-integer-vae.md); its pack gate allows the integer
+bias tolerance in gate_quantized().
 Run recipe against each emitted model.cpp/model.bin pair, then tpl_patch.py and
 qnn-model-lib-generator as for the UNet. SDK-generated artifacts stay untracked.
 
@@ -111,11 +116,44 @@ def recipe(args):
     trim(str(root / "recipe.json"), str(root / "identity.pack"), str(destination / "tpl_trim.pack"))
     apply_recipe(str(root / "recipe.json"), str(destination / "tpl_trim.pack"), args.checkpoint,
                  str(root / "reference.pack"))
-    if (root / "reference.pack").read_bytes() != (root / "identity.pack").read_bytes():
-        raise ValueError("Checkpoint-reconstructed VAE pack differs from QNN converter weights")
+    gate_quantized(root / "reference.pack", root / "identity.pack", entries)
     (destination / "sources.txt").write_text("\n".join(sorted(used)) + "\n")
     (destination / "requirements.json").write_text(json.dumps(requirements, indent=2) + "\n")
-    print(f"Verified {len(used)} checkpoint tensors and {len(constants)} graph constants byte-for-byte")
+    print(f"Mapped {len(used)} checkpoint tensors and {len(constants)} graph constants; reference pack "
+          "matches the converter's weights within the integer tolerance above")
+
+
+# Integer (W8A16) VAE: the converter's int32 biases carry float rounding noise the checkpoint cannot
+# reproduce. Measured on the SD1.5 decoder (2026-12-01): GroupNorm beta (i32_scalar) up to 128 units,
+# 1 unit in single conv-bias elements (i32_axis_bias). Every other entry, and every scale, must match
+# exactly. The same i32_scalar tolerance gates the UNet templates (tpl_apply.compare).
+TOLERANCE = {"i32_scalar": 128, "i32_axis_bias": 1}
+
+
+def gate_quantized(reconstructed, emitted, entries):
+    import numpy as np
+    from tpl_apply import read_pack
+    types = {"QNN_DATATYPE_SFIXED_POINT_8": np.int8, "QNN_DATATYPE_UFIXED_POINT_8": np.uint8,
+             "QNN_DATATYPE_SFIXED_POINT_32": np.int32, "QNN_DATATYPE_UFIXED_POINT_16": np.uint16,
+             "QNN_DATATYPE_FLOAT_16": np.uint16, "QNN_DATATYPE_FLOAT_32": np.uint32}
+    rule = {entry["binvar"]: entry for entry in entries}
+    a, b = read_pack(str(reconstructed)), read_pack(str(emitted))
+    if [x[0] for x in a] != [x[0] for x in b]:
+        raise ValueError("pack entry order differs from the converter's")
+    worst = {}
+    for (name, pa, ba), (_, pb, bb) in zip(a, b):
+        if pa != pb:
+            raise ValueError(f"{name}: quantization scales differ from the converter's")
+        if ba == bb:
+            continue
+        entry = rule[name]
+        limit = TOLERANCE.get(entry["rule"], 0)
+        t = types[entry["dtype"]]
+        d = int(np.abs(np.frombuffer(ba, t).astype(np.int64) - np.frombuffer(bb, t).astype(np.int64)).max())
+        if d > limit:
+            raise ValueError(f"{name} ({entry['rule']}): differs by {d} units from the converter's weights")
+        worst[entry["rule"]] = max(worst.get(entry["rule"], 0), d)
+    print("pack gate passed; integer differences within tolerance:", worst or "none")
 
 
 def main():

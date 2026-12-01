@@ -19,10 +19,13 @@ class OldChipTest {
 
     @Test
     fun aPhoneOffersOnlyOlderArchs() {
-        val all = listOf(OldChip.Target.V75, OldChip.Target.V73, OldChip.Target.V69)
+        val all = listOf(OldChip.Target.V75, OldChip.Target.V73, OldChip.Target.V73_2MB, OldChip.Target.V69)
         assertEquals(all, OldChip.targetsFor(OldChip.archOf("SM8750")))
         assertEquals(all, OldChip.targetsFor(OldChip.archOf("SM8850")))
-        assertEquals(listOf(OldChip.Target.V73, OldChip.Target.V69), OldChip.targetsFor(OldChip.archOf("SM8650")))
+        assertEquals(
+            listOf(OldChip.Target.V73, OldChip.Target.V73_2MB, OldChip.Target.V69),
+            OldChip.targetsFor(OldChip.archOf("SM8650")),
+        )
         assertEquals(listOf(OldChip.Target.V69), OldChip.targetsFor(OldChip.archOf("SM8550")))
         assertEquals(listOf(OldChip.Target.V69), OldChip.targetsFor(OldChip.archOf("SM8635")))
         // The oldest supported arch and unknown chips get no selector at all.
@@ -31,11 +34,25 @@ class OldChipTest {
     }
 
     @Test
-    fun aTargetWithoutFp16IsNeverOffered() {
-        // QAIRT 2.50's x86 compiler rejects the FP16 VAE graphs for SoC model 68 (SM8635), measured
-        // 2026-12-01; every export compiles one, so offering it would only ever fail.
+    fun aTargetWithoutFp16TakesTheIntegerVaeAndNoSdxl() {
+        // QAIRT 2.50's x86 compiler rejects the FP16 VAE graphs for SoC model 68 (SM8635) and 85
+        // (SM8735); the integer VAE and the SD1.5 UNet compile for both (2026-12-01).
         assertFalse(OldChip.Target.V73_2MB.fp16)
-        for (arch in listOf(73, 75, 79, 81, 99)) assertFalse(OldChip.Target.V73_2MB in OldChip.targetsFor(arch))
+        assertTrue(OldChip.integerVae(OldChip.Target.V73_2MB, socModel = "SM8750"))
+        assertFalse(OldChip.integerVae(OldChip.Target.V73, socModel = "SM8735"))
+        assertTrue(OldChip.integerVae(null, socModel = "SM8735"))
+        assertTrue(OldChip.integerVae(null, socModel = "SM8635"))
+        assertFalse(OldChip.integerVae(null, socModel = "SM8750"))
+        assertFalse(OldChip.integerVae(null, socModel = "SM8550"))
+        assertEquals(
+            "components_sd15/vae_decoder_int",
+            OldChip.vaeTemplateDirectory("components_sd15", "vae_decoder", OldChip.Target.V73_2MB, "SM8750"),
+        )
+        assertEquals(
+            "components_sd15/vae_encoder",
+            OldChip.vaeTemplateDirectory("components_sd15", "vae_encoder", null, "SM8650"),
+        )
+        assertFalse(OldChip.allowsSdxl(OldChip.Target.V73_2MB))
     }
 
     @Test

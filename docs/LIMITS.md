@@ -43,8 +43,8 @@ with `Request feature arch with value 75 unsupported` (Nightmare #160, SM8735).
 A cache without a matching stamp, such as those downloaded contexts, is
 rebuilt; a VAE zip imported in the Utility tab is used as is. Both VAE graphs
 are included, even for a text-to-image workload that uses only the decoder.
-Phones without fp16 (SM8735) cannot compile the FP16 VAE and now stop with a
-clear message instead of exporting a model that fails at decode.
+Phones without fp16 (SM8735, SM8635) cannot compile the FP16 SDXL VAE and stop
+with a clear message instead of exporting a model that fails at decode.
 
 ### Prediction type
 
@@ -233,11 +233,13 @@ of adapter effect and broader adapter coverage remain outstanding.
   restores them. Field result, 28 September: an 8 GB SM8450 converted SD1.5
   models and inpainted in Nightmare Mobile with the test build. SDXL is refused
   on these chips. Snapdragon 888 (v68) stays unsupported.
-- **SM8735 (8s Gen 4) cannot convert SD1.5:** it is v73 without fp16 execution
-  (measured in Local Dream diagnostics, August 2026), and the SD1.5 VAE graphs
-  compute in fp16. The compiler rejects their float32→float16 conversion node
-  (`MODEL_GRAPH_OP_VALIDATION_ERROR`, three reports on 27 September); the app
-  now says so instead of the raw compiler error.
+- **SM8735 (8s Gen 4) and SM8635 (8s Gen 3) take the integer SD1.5 VAE.**
+  SM8735 is v73 without fp16 execution (Local Dream diagnostics, August 2026),
+  and the FP16 VAE graphs failed there at their float32 to float16 node
+  (`MODEL_GRAPH_OP_VALIDATION_ERROR`, three reports on 27 September). SD1.5
+  conversions on these two chips now compile the integer VAE templates
+  ([Builds for older chips](#builds-for-older-chips)); untested on either
+  phone. Another SoC without fp16 still stops with a clear message.
 - Active conversion inputs, backing files and outputs live under the app's
   `noBackupFilesDir/conversion-work`, outside Android's reclaimable cache.
   The service removes them explicitly after conversion.
@@ -294,11 +296,20 @@ files, S25 Ultra, SD1.5 VAE decoder template and a real pack):
 The phone's own compile of the same graph takes 40 to 66 s at 1.75 GB.
 
 Limits:
-- **No 8s Gen 3 (SM8635, 2 MB VTCM) target.** For SoC model 68 the x86
-  compiler rejects the VAE graphs' float32 to float16 Convert node (error
-  0xc26, with 2 MB and 8 MB VTCM alike), the same failure as SM8735 below.
-  Every export compiles an FP16 VAE, so the target is defined but not offered.
-  Whether the 8s Gen 3 can run SD1.5 at all is unreported.
+- **8s Gen 3 (SM8635, SoC 68, 2 MB VTCM) takes SD1.5 through an integer
+  VAE.** The x86 compiler rejects the FP16 VAE graphs for SoC 68 (error
+  0xc26, the same failure as SM8735 below), so exports for the "v73, 2 MB"
+  target, and SD1.5 exports converted on an SM8735 or SM8635 itself, use the
+  integer VAE templates (`components_sd15/vae_{encoder,decoder}_int`: int8
+  weights, uint16 activations and uint16 graph I/O with fixed scale/offset;
+  `OldChip.integerVae`). Host measurements (2026-12-01,
+  [notes/2026-12-01-integer-vae.md](../notes/2026-12-01-integer-vae.md)):
+  decoder 44 to 53 dB mean, 40 to 50 dB worst PSNR against fp32 over seven
+  SD1.5 checkpoints (three held out), about 9 to 18 dB below the FP16 VAE;
+  both graphs and the plain SD1.5 UNet compile for SoC 85, SoC 68 (2 and
+  8 MB) and SoC 43 with no FP16 kernels. Not measured: any phone load or
+  render on SM8735 or SM8635, and the SD1.5 inpaint and Swap UNets for SoC
+  68 or 85. SDXL has no integer VAE, so this target is SD1.5 only.
 - **Full SD1.5 export, measured in the app** (S25 Ultra, DreamShaper 8,
   2026-12-01, [notes/2026-12-01-oldchip-e2e.md](../notes/2026-12-01-oldchip-e2e.md)):
   *Build for v73* took 203.6 s against 176.6 s for the phone's own export,

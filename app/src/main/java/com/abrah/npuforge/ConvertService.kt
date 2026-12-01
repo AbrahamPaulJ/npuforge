@@ -541,9 +541,14 @@ class ConvertService : Service() {
                             val componentWork = File(work, component).apply { mkdirs() }
                             step++
                             post(getString(weightsStage))
+                            // Integer VAE for a SoC without FP16 (SM8735, SM8635, the v73 2 MB target).
+                            val vaeDirectory = OldChip.vaeTemplateDirectory(
+                                model.componentDirectory, component, target, Build.SOC_MODEL,
+                            )
+                            diagnostic.record("SD1.5 $component template: $vaeDirectory")
                             val componentPack = Converter.stageWeights(
                                 this@ConvertService, ckpt, componentWork, model, diagnostic,
-                                templateDirectory = "${model.componentDirectory}/$component",
+                                templateDirectory = vaeDirectory,
                             ) { logLine(getString(weightsStage), it) }
                             step++
                             post(getString(compileStage))
