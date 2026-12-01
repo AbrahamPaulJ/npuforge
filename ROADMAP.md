@@ -1,31 +1,121 @@
 # Roadmap
 
-The current pipeline converts checkpoint-owned UNet, CLIP and both VAE
-components for SD1.5 and SDXL. The latest test APK received a successful field
-report after LoRA compatibility and compiler workspace fixes. Priorities below
-extend that evidence while preserving the working path.
+The pipeline converts checkpoint-owned UNet, CLIP and (for SD1.5) VAE weights
+for SD1.5 and SDXL on the phone, builds the SDXL VAE on the phone from
+fp16-fix, and can build SD1.5 exports for older chips. Measured results are in
+[docs/LIMITS.md](docs/LIMITS.md); the current state and next step are in
+[HANDOFF.md](HANDOFF.md). Last revised 1 December 2026.
 
-## Near-term priorities
+## Current priorities (1 December 2026)
 
-### 1. Establish a reproducible device and checkpoint matrix
+### 1. Release order
+
+1. **Nightmare Mobile first**, with the few-step sampler fix: its Euler, Euler A
+   and DPM++ SDE trailing timesteps are off by one step (no t = 999 at 4 to 8
+   steps), which hurts distilled speed LoRAs. The fix is in a Nightmare branch,
+   not released ([notes/2026-12-01-speed-loras.md](notes/2026-12-01-speed-loras.md) §3).
+2. **Then npuforge** (branch `sdxl-swap`, everything since 1.0.12): SDXL VAE
+   built on the phone (removes the grey dots and the v73 decode failure),
+   *Build for* older chips with the integer VAE, SD1.5 extra sizes and the
+   231-token patch, the pre-v69 chip refusal, folder export, LoRA default 1.0
+   and the speed-LoRA `config.json`, the free-storage gates.
+3. **Then switch the DMD2 `config.json`** from `lcm` to Nightmare's new
+   `lcm_trailing` sampler, closer to the timesteps DMD2 was distilled on
+   (999/749/499/249; LCM gives 999/759/499/259 at 4 steps). Only after that
+   Nightmare release exists: Nightmare drops an unknown `default_scheduler`.
+
+### 2. Measure the storage-backed allocator's flash writes (in progress)
+
+A shell compile of one Anima DiT part at 1024 px wrote 637 GB in 42 min with
+this allocator before it was stopped (phone, 2026-12-01; docs/LIMITS.md §Device
+and resource limits). The SDXL UNet compile uses the same allocator, so its
+write volume is being measured on the S25 Ultra. Then: record
+`/proc/<pid>/io` `write_bytes` per stage in the conversion report, and if SDXL
+is also far above its heap size, change the heap's dirty-page behaviour (reuse
+freed slabs before growing, keep small-object pools in anonymous memory, back
+only large blocks with files).
+
+### 3. Speed LoRAs (rented-host run in progress)
+
+Merging is complete (788/788 modules for seven public SDXL speed LoRAs); the
+open questions are the plain template's activation ranges with a baked
+distilled LoRA, and why a Swap export's run-time DMD2 barely changes the image.
+The running box measures, in order: a GPU fp32 ablation (conv modules dropped,
+strength 0.8, the off-by-one schedule), the Swap v2.1 LoRA path in the x86
+simulator, and a plain template with DMD2 baked. Then a phone test: DMD2 baked
+at 1.0 and 0.8, LCM at 4 and 8 steps, CFG 1.0, against DPM++ 2M at 20 steps.
+Until then the docs say: bake speed LoRAs into a plain export.
+
+### 4. MOSS-Image DiT blocks on QNN (in progress)
+
+Question: would a QNN build of the MOSS-Image DiT beat Nightmare's
+ggml-hexagon engine on the S25 Ultra? Host so far
+([notes/2026-12-01-moss-qnn-blocks.md](notes/2026-12-01-moss-qnn-blocks.md)):
+FP16-activation blocks are accurate on the simulator (66.8 to 71.1 dB), W8A16
+from `qairt-quantizer` is broken (3.8 dB), int4 weights with FP16 activations
+do not exist on QAIRT 2.50. Phone timing of single blocks is the pending step.
+
+### 5. Anima: 1024 px is a PC job
+
+An FP16 Anima template works on the host (velocity SNR 51 to 52 dB on the
+simulator; [notes/2026-12-01-anima-template.md](notes/2026-12-01-anima-template.md)).
+On the phone (shell, 2026-12-01) one DiT part compiles at 512 px in 691 s, but
+Nightmare runs Anima only at 1024 px, and the 1024 part did not finish: the
+storage-backed heap made the compile I/O bound (637 GB written in 42 min). So
+1024 px Anima is not compilable on the phone as things stand; the route is a PC
+(the `pc/` kit's x86 generator; host compile of a 1024 part 12 to 15 min at 21
+to 23 GB). Still open: the HTP last-step loss (37 dB against 46 dB emulated),
+the `tplconv` key-prefix patch with a test, FP8 checkpoints, Anima LoRA keys.
+
+### 6. Older chips: what is untested on phones
+
+- **SDXL for older chips via the PC** (`pc/npuforge_pc.py`): compiles on a host
+  for v75 and v79; no PC export of any kind has been loaded on a phone yet. The
+  app cannot build SDXL for an older chip (the SDXL UNet under box64 outgrew a
+  12 GB phone).
+- **Integer SD1.5 VAE on a real SM8635 or SM8735**: renders on the v79 phone at
+  48.7 to 49.6 dB against the FP16 VAE; load, speed and numerics on those chips
+  need a tester. The "v73, 2 MB" build is 3.5 times slower to convert and
+  about twice as slow to run on a v79; the build-for text could say it is for
+  the 8s Gen 3 only.
+- Inpaint and Swap UNets for SoC 68 or 85: never compiled.
+
+### 7. Smaller follow-ups from the 1 December phone tests
+
+- The extra-size variant compiles peak 27 to 39 % above the main UNet and took
+  MemAvailable to about 0.75 GB on a 12 GB phone in use; use the storage-backed
+  heap for a variant when MemAvailable at its start is below about 1.4 times
+  the main compile's peak.
+- Repeat the SDXL conversion on an idle, cool phone (60 min 28 s with a
+  34.7 min UNet compile on a warm, charging, in-use phone; cause unknown).
+- 231-token prompts need Nightmare SD1.5 code (chunked CLIP, the mask input
+  bound by name) before the patch is usable.
+- *Convert* once did nothing with a v75 target selected (observed once, not
+  reproduced); log the branch the button handler takes.
+
+### 8. Per-channel template weights (later)
+
+`pcb` (per-channel int8 FC weights with per-channel biases) gains about 1.9 dB
+on SD1.5 at no size or compile-memory cost; adding int16 norm gammas gains 3.1
+dB, and int16 3x3 convs 5.8 to 6.6 dB for +541 MB of context and +43 % host
+compile memory (simulator only; [docs/PIPELINE.md](docs/PIPELINE.md#weight-formats-where-the-templates-error-is-2026-12-01)).
+The `pcb` artifacts were not kept, so shipping it needs a rebuild of the recipe
+and model lib, then a phone compile and render comparison.
+
+## Standing priorities
+
+### Reproducible device and checkpoint matrix
 
 Record the app version, device/SoC, checkpoint and adapter identifiers,
-conversion report, generation settings and output for each test. Cover:
-
-- The latest build on devices with earlier Vivo/Nubia failures. Current field
-  confirmation has no accompanying post-fix device-specific logs.
-- SD1.5 with checkpoint-owned components, additional SDXL derivatives and
-  image-to-image using the converted VAE encoder.
-- DMD2 F16/F32 and representative style adapters, including a controlled
-  same-seed comparison with and without the adapter.
-- Continuous peak memory and temporary-storage use, including lower-memory
-  devices. Historical SD1.5 figures are not SDXL requirements.
-
+conversion report, generation settings and output for each test. Still
+missing: devices with earlier Vivo/Nubia failures on the current build, SDXL
+derivatives beyond Illustrious, img2img with the converted VAE encoder (SD1.5
+and the phone-built SDXL encoder), a controlled same-seed comparison with and
+without an adapter, and peak memory and storage on lower-memory devices.
 Completion means published, scoped results rather than a blanket compatibility
-claim. Existing evidence is in [docs/LIMITS.md](docs/LIMITS.md) and
-[docs/SDXL-INVESTIGATION.md](docs/SDXL-INVESTIGATION.md).
+claim.
 
-### 2. Clarify SDK and template distribution
+### SDK and template distribution
 
 Resolve the QAIRT runtime redistribution terms and template provenance before
 distributing a production bundle or proposing commercial use. The source
@@ -33,98 +123,58 @@ repository's MIT licence does not relicense SDK binaries, generated artifacts
 or checkpoints. [NOTICE](NOTICE) records the current restrictions, including
 the non-commercial template derivation chain.
 
-### 3. Evaluate device-specific compiler targets
+### Component and adapter fidelity
 
-Current targets are fixed: SD1.5 v73, SDXL v75/soc57, both with 8 MB VTCM.
-Investigate supported device/SDK combinations before selecting architecture,
-SoC and VTCM configuration automatically. A higher Snapdragon model number or
-more RAM alone does not prove context compatibility. Each proposed target
-needs compilation, loading, numerical and memory measurements.
+Kohya text-encoder LoRA merges into the checkpoint-owned CLIPs, with a
+byte-for-byte Python reference ([LIMITS.md](docs/LIMITS.md) §Text-encoder LoRA).
+Still needed: an encoder-output comparison against a reference CLIP with the
+same LoRA, and a phone conversion and render with a text-encoder LoRA.
+Additional adapter formats require their actual merge arithmetic; accepting an
+unfamiliar tensor name does not implement that format. BF16 graph execution is
+deferred; BF16 inputs are read as FP32.
 
-### 4. Extend component and adapter fidelity
-
-Kohya text-encoder LoRA now merges into the checkpoint-owned CLIPs, with a
-byte-for-byte Python reference and regressions for existing UNet-only adapters
-([LIMITS.md](docs/LIMITS.md) §Text-encoder LoRA). Still needed: an encoder-output
-comparison against a reference CLIP with the same LoRA, and a phone conversion and
-render with a text-encoder LoRA. Additional adapter formats require
-their actual merge arithmetic; accepting an unfamiliar tensor name does not
-implement that format.
-
-BF16 support is deferred. F16/F32 remain the supported input dtypes.
-
-### 5. Finish SD1.5 inpainting
+### SD1.5 inpainting
 
 The 9-channel template is built and phone-verified
-([SD15-INPAINT.md](docs/SD15-INPAINT.md)). Remaining, in order:
+([SD15-INPAINT.md](docs/SD15-INPAINT.md)), and add-difference for 4-channel
+checkpoints works with the hosted difference. Remaining: whether Fancy-Ai runs
+a 9-channel UNet and a float32 SD1.5 VAE; a compressed difference to cut the
+1.7 GB download; LoRA on `conv_in` for inpaint checkpoints (apply the
+4-channel delta to channels 0 to 3 instead of rejecting it); a removal fixture
+and a non-photoreal checkpoint.
 
-1. Done with a debug test APK (`1.0.1-inpaint-test1`); a signed release still
-   needs the collaborator's release key.
-2. Done in Nightmare Mobile 1.6.033 (`INPAINT` marker, float32 SD1.5 VAE).
-   Check whether Fancy-Ai can run a 9-channel UNet and a float32 SD1.5 VAE.
-3. Add-difference for 4-channel checkpoints: done in the test APK with the
-   official difference hosted on Hugging Face. A compressed (int8/low-rank)
-   difference would cut the 1.7 GB download and needs its own measurement.
-4. LoRA on `conv_in` for inpaint checkpoints: apply the 4-channel delta to
-   channels 0–3 instead of rejecting it, with a parity test.
-5. Score a removal/erase fixture and a non-photoreal checkpoint.
-
-### 6. SD1.5 templates rebuilt under QAIRT 2.28 for v68–v73, with 512 × 768
-
-Decided by the user, 2026-10-10: true SD1.5 support from v68 to v73 is a 2.28
-template rebuild, chosen over a CPU (MNN) VAE. The CPU VAE was measured on the
-S25 (DreamShaper 8 VAE, MNN, 4 threads, fp16 arithmetic): decode ~3.4 s and
-encode ~1.8 s against the NPU's ~0.19 s / ~0.09 s, which roughly doubles a
-~3.5 s 512² 20-step render.
-
-Why 2.28: QAIRT 2.49 contexts declare an fp16 requirement that 2.28 contexts
-do not, and chips without fp16 (SM8735, 8s Gen 4) reject them at load
-(`Request feature fp16 enable with value 1 unsupported`). No compiler option
-removes it (Local Dream's 11-variant sweep, 2026-08-15). A 2.28 build matched
-2.49 quality once the activation encodings were pinned across the whole graph
-(`../LocalDream/docs/CONVERSION.md` §3.5c); 2.28 measured ~12% slower.
-
-Scope and traps:
-
-- **Selected per SoC, v68–v73 only.** Compilation runs on the phone and builds
-  for the phone's own arch, and 2.28 predates v81, so a 2.28 compiler cannot
-  convert on an 8 Elite Gen 5. v75 and newer keep the 2.50 templates. A 2.28
-  context built on an older phone still loads on newer chips under the
-  consuming app's newer runtime, as Local Dream's 2.28 SD1.5 builds do on v79.
-- **Every HTP context in the export**, not only the UNet: VAE contexts carry
-  the same SDK stamp.
-- **The VAE must become integer (w8a16, float32 I/O).** The current float16 VAE
-  fails on chips without fp16 under any compiler (SM8735's three failures on
-  27 September were the VAE encoder's float32→float16 node).
-- **512 × 768** (and 768 × 512) as a second authored graph: current graphs are
-  fixed at 512 × 512, and a resolution needs its own graph, compile-memory
-  measurement and quality evidence.
-- The inpaint and Swap (LoRA / ControlNet / IP-Adapter inputs) templates need
-  the same rebuild; none of their graph inputs has been tried under 2.28.
-- Prerequisites: the 2.28 SDK on the authoring host, and an SM8735 tester (none
-  in-house). Cheapest first evidence: a UNet-only 2.50 compile on an SM8735 and
-  a load test, which shows whether 2.50 still carries the fp16 requirement.
-
-### 7. SDXL Swap inpaint fills render blotchy
+### SDXL Swap inpaint: the add-difference does not transfer
 
 Inpaint is in the SDXL Swap template but not offered: an Illustrious inpaint
-export rendered blotchy, photographic fills at strength 1.0 and 0.75, while the
-plain Swap export of the same checkpoint through the same backend was clean and
-the VAE round trip was clean (2026-10-05).
+export rendered blotchy fills (2026-10-05). **The cause is the difference
+itself, not the phone** (RTX 4090, diffusers, 2026-12-01;
+`notes/2026-12-01-gpu-quality.md`): Illustrious-XL v1.0 plus the hosted
+difference renders oversaturated mosaic fills at strength 1.0 and smeared grey
+fills at 0.75, in fp16 and fp32 alike, while the official SDXL inpainting UNet
+and Illustrious's own 4-channel latent-blend inpainting are clean. Options,
+none chosen: keep 9-channel inpaint unoffered for SDXL and rely on Nightmare's
+latent-blend inpaint; offer it only for checkpoints close to SDXL base (needs
+a test); or find an Illustrious-native inpaint source for the difference.
 
-**Cause found: the difference itself, not the phone** (RTX 4090, diffusers,
-2026-12-01; `notes/2026-12-01-gpu-quality.md`). Illustrious-XL v1.0 plus the
-hosted difference (`AbrahamPJ/npuforge-sdxl-inpaint-diff`, added in float32
-exactly as `tplconv --inpaint-diff` does, all 1680 keys matched) renders
-oversaturated orange/red/teal mosaic fills at strength 1.0 and smeared grey
-fills at 0.75, in fp16 and fp32 alike, over two images, four masks and two
-seeds. The official SDXL inpainting UNet and Illustrious's own 4-channel
-(latent-blend) inpainting are clean on the same inputs. So add-difference from
-the SDXL base inpaint model does not transfer to Illustrious-family
-checkpoints. Options, none chosen: keep 9-channel inpaint unoffered for SDXL
-and rely on Nightmare's 4-channel latent-blend inpaint; offer it only for
-checkpoints close to SDXL base (needs a test on such a checkpoint); or find an
-Illustrious-native inpaint source to take the difference from.
+## Superseded plans
+
+- **SD1.5 rebuilt under QAIRT 2.28 for chips without FP16** (decided
+  2026-10-10). Replaced on 2026-12-01 by an integer VAE under QAIRT 2.50. Host
+  compiles for SoC 85 (SM8735) showed the FP16 requirement is a per-op check,
+  not a property of every 2.50 context: the SD1.5 UNet template compiles for
+  SoC 85 and 68 as it is, and only the FP16 VAE fails. The plan's "w8a16 VAE
+  with float32 I/O" could not have worked: any float32 graph boundary inserts
+  a Convert node that the SoC 85 validator rejects, so the VAE needs uint16
+  I/O (which Nightmare reads since 1.6.033).
+  [notes/2026-12-01-fp16-free-vae.md](notes/2026-12-01-fp16-free-vae.md),
+  [notes/2026-12-01-integer-vae.md](notes/2026-12-01-integer-vae.md).
+- **Fixed compiler targets** (SD1.5 v73, SDXL v75). The phone compiler always
+  builds for the phone's own arch whatever the config says (2026-09-28); only
+  QAIRT's x86 backend compiles for a configured arch, which is what *Build for*
+  runs under box64 ([LIMITS.md](docs/LIMITS.md#builds-for-older-chips)).
+- **"Current graphs are fixed at 512 x 512."** A size or text-length variant is
+  a different model lib over the same recipe and pack, shipped as a zstd patch
+  (docs/LIMITS.md §SD1.5 extra sizes).
 
 ## Research proposals
 
@@ -132,46 +182,44 @@ Illustrious-native inpaint source to take the difference from.
 
 There is currently no measured SD1.5 checkpoint that the template's fixed
 activation ranges fail: the historical MistoonAnime noise came from a corrupt
-local file, and the genuine file scores like DreamShaper 8 in the HTP simulator
-(2026-12-01, docs/LIMITS.md §MistoonAnime). The Pony SDXL case was resolved by
-replacing shared CLIPs, and Raehoshi v11's broken plain SDXL export (#9, clean
-in fp16 diffusers) is the open case. Before adding a separate template:
+local file, and the genuine file scores like DreamShaper 8 in the HTP
+simulator (2026-12-01, docs/LIMITS.md §MistoonAnime). The template's error is
+in its weight format, not its activation ranges
+([PIPELINE.md](docs/PIPELINE.md#weight-formats-where-the-templates-error-is-2026-12-01)).
+The Pony SDXL case was resolved by replacing shared CLIPs, and Raehoshi v11's
+broken plain SDXL export (#9, clean in fp16 diffusers, clean as a Swap export)
+is the open case. Before adding a separate template:
 
 1. Compare checkpoint-owned components and fixed-tensor UNet outputs.
 2. Measure where the quantized graph first diverges from its floating reference.
 3. Survey a broader checkpoint population before choosing calibration data.
 4. Verify any calibration change against the known working checkpoints.
 
-`tools/span_probe.py` supplies a low-bandwidth weight-span diagnostic. The
-historical one-dimensional SD1.5 probe reads 0.89 MB of tensor data, but weight
+`tools/span_probe.py` supplies a low-bandwidth weight-span diagnostic; weight
 spans alone do not establish activation clipping or a safe rejection threshold.
-Keep this an investigative measurement, not an automatic conversion gate.
-
-A proposed pack-driven activation-range experiment would move 3,623 activation
-encodings out of the generated SD1.5 library, adding approximately 29 KB of
-pack data. It has not been validated. Semantic ranges, such as Sigmoid outputs,
-and lower-precision attention tensors require separate treatment. Details and
-the historical measurements are in
+Details and the historical measurements are in
 [docs/CHECKPOINT-FAMILIES.md](docs/CHECKPOINT-FAMILIES.md).
 
 ### Workflow improvements
 
-- Document the existing Fancy-Ai/Nightmare Mobile import contract before extending
+- Document the Fancy-Ai/Nightmare Mobile import contract before extending
   output compatibility to other generation apps.
-- Investigate resuming completed stages after interruption.
-- Measure compilation memory and quality before adding resolutions. Current
-  graphs are fixed at 512 × 512 for SD1.5 and 1024 × 1024 for SDXL; a new
-  resolution requires its own authored graph and evidence.
+- Resume completed stages after an interruption.
+- A new resolution beyond the SD1.5 variants needs its own simulator check
+  (the direct 512 x 768 graph lost 13 dB and 1024 x 256 had a local error
+  blob) and a phone compile-memory measurement.
 
 ## Approaches not selected
 
-| Approach                                                | Existing evidence                                                                                                                                                                                |
-|---------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Runtime LoRA through `UPDATEABLE_STATIC`                | Historical inference measurement increased from 83 to 281 ms/pass; 24 updated tensors incurred the same cost as 768. Merging before conversion avoids that runtime path.                         |
-| Full workstation quantization on the phone              | The original SD1.5 authoring run required over 11 GB RAM plus swap and approximately 2 h 20 m for 400 calibration passes. The reusable template/recipe split avoids repeating it per checkpoint. |
-| QNN context checksum as a correctness test              | Recompiling the same pack can produce different context bytes with identical renders. Compare deterministic weight packs and numerical outputs instead.                                          |
-| Shared CLIP/VAE weights as a universal substitute       | The successful Pony CLIP-only replacement demonstrated a real conditioning mismatch. Both families now use checkpoint-owned weights.                                                             |
-| Rejecting an entire adapter for extra unmatched tensors | This rejected previously usable DMD2 adapters. The converter now warns, merges recognized layers and reports unsupported content.                                                                |
+| Approach | Existing evidence |
+|---|---|
+| Runtime LoRA through `UPDATEABLE_STATIC` | Historical inference measurement increased from 83 to 281 ms/pass; 24 updated tensors incurred the same cost as 768. Merging before conversion avoids that runtime path. |
+| Full workstation quantization on the phone | The original SD1.5 authoring run required over 11 GB RAM plus swap and approximately 2 h 20 m for 400 calibration passes. The reusable template/recipe split avoids repeating it per checkpoint. |
+| QNN context checksum as a correctness test | Recompiling the same pack can produce different context bytes with identical renders. Compare deterministic weight packs and numerical outputs instead. |
+| Shared CLIP/VAE weights as a universal substitute | The successful Pony CLIP-only replacement demonstrated a real conditioning mismatch. Both families now use checkpoint-owned CLIPs; SDXL uses fp16-fix for its VAE because HTP's FP16 arithmetic needs it. |
+| Rejecting an entire adapter for extra unmatched tensors | This rejected previously usable DMD2 adapters. The converter now warns, merges recognized layers and reports unsupported content. |
+| Fancy-Ai's FP16 direct graph wholesale | 6.6 to 8.6 dB more accurate on the simulator, but +61 % context, +50 % compile memory and an 8x spill-fill buffer; the gain is in the weight format, which per-channel re-typing recovers inside the template (PIPELINE.md). |
+| The SDXL Swap UNet compiled for an older chip on the phone (box64) | 27 min into graph optimisation at 6.6 GB resident plus 2.1 to 2.9 GB swap on a 12 GB phone, which then hung; the PC route replaces it. |
 
 These decisions can be revisited when new measurements identify a specific
 benefit and preserve the existing working cases.

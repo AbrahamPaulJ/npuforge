@@ -685,8 +685,8 @@ object Converter {
                     "--log_level", "info",
                 ),
                 buildMap {
-                    // `unet_<variant>` too: on the x86 host the extra sizes peaked higher than the
-                    // main UNet (7.1 and 7.6 GB RSS against 5.9 GB at 512x512; not yet phone-measured).
+                    // `unet_<variant>` too: the extra sizes peak higher than the main UNet (S25 Ultra,
+                    // 2026-12-01: 512x768 6.83 GiB, 768x512 6.20 GiB against 4.90 GiB at 512x512).
                     if (heap) {
                         put("LD_PRELOAD", File(libs, "libcompiler_heap.so").absolutePath)
                         put("QNN_COMPILER_HEAP_DIR", work.absolutePath)

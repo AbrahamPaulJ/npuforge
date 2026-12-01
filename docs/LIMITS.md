@@ -36,7 +36,7 @@ writer); the MediaStore folder path has not run on a phone yet.
 | Checkpoint-owned components   | UNet, CLIP and embeddings, VAE encoder and decoder     | UNet, CLIP-L/CLIP-G and embeddings, VAE encoder and decoder |
 | Compiler target               | Phone's own arch; config v73 / soc43, 8 MB VTCM         | Phone's own arch; config v75 / soc57, 8 MB VTCM             |
 | Runtime                       | QAIRT 2.50.0.260828                                    | QAIRT 2.50.0.260828                                         |
-| Full-component phone evidence | New component path still needs a specific phone result | Reported successful Illustrious conversion and generation   |
+| Full-component phone evidence | S25 Ultra, in the app (2026-12-01): DreamShaper 8 converted in 176.6 s and rendered in Nightmare Mobile 1.6.359 | S25 Ultra, in the app (2026-12-01): WAI-REALISM-Illustrious v1.0 converted in 60 min 28 s and rendered in Nightmare Mobile 1.6.359; earlier field reports for Illustrious |
 
 The graph templates and tokenizer are shared; component weights come from the
 selected checkpoint, with one exception: the SDXL VAE. Its weights are
@@ -47,17 +47,38 @@ contexts **on the phone, once, for the phone's own arch**: it downloads the
 fp16-fix source (334.6 MB, SHA-256 pinned), writes packs through the
 `components_sdxl/vae_*` templates, compiles them, caches them in
 `filesDir/vae_sdxl` with a stamp (recipe, QAIRT version, SoC) and deletes the
-source. On an idle S25 Ultra (v79, phone shell with the app's own libraries
-and templates, 2026-12-01) the encoder compiled in 236 s at 3.2 GB peak RSS and
-the decoder in 658 s at 4.4 GB, giving 103 MB and 154 MB contexts; a decode
-with these contexts in Nightmare is not yet tested. Up to 1.0.12 every SDXL export carried Mr.J's precompiled v75
-contexts, which cannot load on v73 phones: the UNet ran and the decode failed
-with `Request feature arch with value 75 unsupported` (Nightmare #160, SM8735).
-A cache without a matching stamp, such as those downloaded contexts, is
-rebuilt; a VAE zip imported in the Utility tab is used as is. Both VAE graphs
-are included, even for a text-to-image workload that uses only the decoder.
-Phones without fp16 (SM8735, SM8635) cannot compile the FP16 SDXL VAE and stop
-with a clear message instead of exporting a model that fails at decode.
+source. Phone measurements, S25 Ultra (v79):
+
+| Run | Encoder compile | Decoder compile | Contexts |
+|---|---|---|---|
+| Idle phone, shell with the app's libraries and templates | 236 s, 3.2 GB peak RSS | 658 s, 4.4 GB | 103 MB, 154 MB |
+| In the app, phone charging from 11 %, warm and in use (`notes/2026-12-01-phone-tests.md`) | 349.5 s, 3.03 GiB; storage heap 3,948 MiB | 870.9 s, 4.06 GiB; storage heap 7,077 MiB | 102.8 MB, 153.7 MB |
+
+The whole VAE build in the app, download included, took 21.4 min. Up to
+1.0.12 every SDXL export carried Mr.J's precompiled v75 contexts, which cannot
+load on v73 phones: the UNet ran and the decode failed with `Request feature
+arch with value 75 unsupported` (Nightmare #160, SM8735). A cache without a
+matching stamp, such as those downloaded contexts, is rebuilt; a VAE zip
+imported in the Utility tab is used as is. Both VAE graphs are included, even
+for a text-to-image workload that uses only the decoder; the phone-built
+encoder has not yet been exercised by an img2img or inpaint render. Phones
+without fp16 (SM8735, SM8635) cannot compile the FP16 SDXL VAE and stop with a
+clear message instead of exporting a model that fails at decode.
+
+**Grey dots in SDXL renders come from Mr.J's decoder, not from the phone-built
+one** (phone, S25 Ultra, Nightmare Mobile 1.6.359, 2026-12-01). Six portraits
+from WAI-REALISM-Illustrious v1.0 were decoded twice from the same UNet and
+seeds: with Mr.J's decoder, grey-blue blobs 5 to 15 px across, lifted 30 to 57
+levels, appear in nostrils, pupils, eye corners, a hair shadow and between the
+lips (2 to 16 blobs of 4 px or more per image), as testers reported; with the
+FP16 decoder the app builds on the phone, the same places are dark and smooth
+and the detector finds none. The x86 HTP simulator had shown the same split
+first (`notes/2026-12-01-gpu-quality.md` B2): Mr.J's context is a quantized
+graph (8-bit weights, 16-bit activations from fixed ranges) that clips the
+outlier activations of the darkest pixels. **Exports converted with 1.0.12 or
+earlier carry Mr.J's decoder and keep the dots until they are converted again**
+(inferred from the download code those versions used). The phone-built
+decoder is slower: 1.6 to 2.5 s per 1024 px decode against 1.2 to 1.3 s.
 
 ### Prediction type
 
@@ -90,7 +111,11 @@ checked from outside China only (it redirects to huggingface.co there); an
 in-China result is still needed.
 
 SD2, diffusers-layout checkpoints and arbitrary architectures are
-unsupported. Required component names, shapes and dtypes must match the bundled
+unsupported. Anima (a 2B DiT) is not an app feature: an FP16 template exists
+on a host, one DiT part compiles on the phone at 512 px (691 s, shell), and
+the 1024 px part that Nightmare needs did not finish on the phone (flash
+writes, [below](#device-and-resource-limits)); a PC is the route for it
+([ROADMAP.md](../ROADMAP.md)). Required component names, shapes and dtypes must match the bundled
 graphs. Standard architecture compatibility does not guarantee image quality:
 the UNet retains the template's calibration rather than being recalibrated for
 each checkpoint. VAE internal arithmetic is FP16 despite float32 external I/O;
@@ -119,48 +144,79 @@ Converting an ordinary 4-channel checkpoint into an inpainting model
 
 ### SD1.5 extra sizes and 231-token prompts
 
-**Status: host and simulator evidence only.** Nothing here has been compiled or
-rendered on a phone yet. Details and the measurements are in
+**Status: compiled and measured on a phone; the two sizes render in Nightmare
+Mobile, 231-token prompts do not yet.** Phone: S25 Ultra (v79), npuforge
+1.0.12-preview built from `0169258`, DreamShaper 8, Nightmare Mobile 1.6.359,
+2026-12-01 ([notes/2026-12-01-phone-tests-2.md](../notes/2026-12-01-phone-tests-2.md)).
+Host and simulator measurements:
 [notes/2026-12-01-sd15-512x768-231tok.md](../notes/2026-12-01-sd15-512x768-231tok.md).
 
 A plain SD1.5 conversion can carry, beside its 512 × 512, 77-token `unet.bin`:
 
-| Choice | Export entry | Manifest key | Export cost (host) | Simulator accuracy (v73) |
+| Choice | Export entry | Manifest key | Patch in the export (phone) | Simulator accuracy (v73) |
 |---|---|---|---|---|
-| 512 × 768 (portrait) | `512x768.patch` | `sizes` | 7.3 MB | 40.9 dB, same as 512 × 512 (40.5 dB) |
-| 768 × 512 (landscape) | `768x512.patch` | `sizes` | 4.2 MB | 40.9 dB |
-| 231-token prompts | `231_masked.patch` | `long_prompt` | 3.3 MB | matches the 77-token graph to 61 dB on short prompts |
+| 512 × 768 (portrait) | `512x768.patch` | `sizes` | 7,231,854 B | 40.9 dB, same as 512 × 512 (40.5 dB) |
+| 768 × 512 (landscape) | `768x512.patch` | `sizes` | 4,362,340 B | 40.9 dB |
+| 231-token prompts | `231_masked.patch` | `long_prompt` | 3,228,767 B | matches the 77-token graph to 61 dB on short prompts |
 
 - **How:** each choice is a different model lib for the same recipe and weight
   pack (`template/res/<variant>.zst`, a zstd patch of the template lib, 1.1 MB
   in the APK in all). The phone rebuilds the lib with `libzstdpatch.so`,
   compiles the same pack through it, and stores the result as a zstd patch of
   `unet.bin` (`zstdpatch diff`, level 3, content size and checksum in the
-  frame). Each choice is **one more UNet compile** after the main one.
-- **Cost on the phone: not measured.** On the rented x86 host the 512 × 768 and
-  768 × 512 compiles took 228 s and 456 s against 108 s for 512 × 512 (with
-  other jobs sharing the host, so upper bounds) and peaked at 7.6 and 7.1 GB
-  RSS against 5.9 GB. Each also needs about 0.9 GB of extra storage while its
-  context exists, until its patch is made. Phones under 10 GiB use the
-  storage-backed allocator for these compiles as for the main UNet.
+  frame). Each choice is **one more UNet compile** after the main one. A patch
+  applies on the phone in about 1.6 s.
+- **Compile cost on the phone** (measured, phone in normal use by its owner):
+
+  | Compile | Time | Peak RSS (VmHWM) | Against the main compile |
+  |---|---|---|---|
+  | Main UNet, sizes run | 173.9 s | 4.90 GiB | |
+  | 512 × 768 | 341.8 s | 6.83 GiB | 1.97x time, **+39 % memory** |
+  | 768 × 512 | 339.4 s | 6.20 GiB | 1.95x time, +27 % memory |
+  | Main UNet, 231-token run | 179.7 s | 4.79 GiB | |
+  | 231-token | 164.6 s | 4.85 GiB | 0.92x time, +1 % memory |
+
+  The conversion with both sizes took 16 min 46 s and the one with 231 tokens
+  8 min 28 s. Lowest MemAvailable during the two size compiles was about
+  0.75 GB on this 12 GB phone: no kill, but the closest to the edge of any run
+  that day. On a phone of 10 GiB or more the variant compiles do not use the
+  storage-backed allocator; phones under 10 GiB use it, as for the main UNet.
+  The app's cost text says "up to about 40% more memory" (it said 30 % from the
+  host figures before this measurement). Each variant also needs about 0.9 GB
+  of extra storage while its context exists, until its patch is made.
+- **Renders in Nightmare Mobile 1.6.359** (measured; 20 steps, default CFG,
+  three prompts with fixed seeds). Nightmare listed 512 × 512, 512 × 768 and
+  768 × 512 for the imported export.
+
+  | Size | UNet call | VAE decode | Render (app's run time) |
+  |---|---|---|---|
+  | 512 × 512 | 71 to 76 ms | 289 to 316 ms | 3.5 to 3.75 s |
+  | 512 × 768 | 109 to 113 ms | 2 calls of 305 to 313 ms | 5.3 to 5.5 s |
+  | 768 × 512 | 107 to 115 ms | 2 calls of 299 to 318 ms | 5.4 to 5.6 s |
+
+  Switching size relaunches Nightmare's backend with `--patch`, which costs 3.5
+  to 5 s once. By eye, all nine renders are clean: no corruption, seams or
+  stretched subjects, and the 512 × 768 portrait is coherent.
 - **512 × 768 is the transposed landscape graph.** The direct portrait graph
   compiled to a program 13 dB less accurate on the simulator (27.2 dB, v73 and
   v79); the shipped variant runs the 768 × 512 graph on the transposed latent
-  with transposed 3 × 3 kernels, which scores like 512 × 512. Whether the phone
-  compiler shows the same portrait problem is unknown.
+  with transposed 3 × 3 kernels, which scores like 512 × 512 on the simulator
+  and renders correctly on the phone. The direct graph was never compiled on a
+  phone.
 - **Only plain SD1.5.** Not for inpaint, Swap or SDXL: Nightmare applies
   resolution patches to plain SD1.5 models only, and no other template has
   variants. Sizes and 231-token prompts are not combined: the size patches are
   77-token graphs and the 231-token graph is 512 × 512 only.
-- **Nightmare Mobile:** it lists each `<W>x<H>.patch` in a plain SD1.5 folder as
-  a size and decodes non-512 sizes with its tiled 512 VAE decoder (inferred
-  from its source; a render at 512 × 768 is not yet tested). Tiling alone puts
-  the decode 28 to 37 dB from a full-image decode in fp32, though no seam was
-  visible. 231-token prompts need new Nightmare code (chunked CLIP, the
-  `encoder_attention_mask` input bound by name); no app reads
-  `231_masked.patch` yet.
-- **Other chips:** only v73 (and v79 for 512 × 768) were compiled on the host.
-  Builds for older chips accept the choices, untested.
+- **VAE at other sizes:** Nightmare decodes them with its tiled 512 decoder
+  (two decoder calls per non-square render on the phone). In fp32, tiling
+  alone puts the decode 28 to 37 dB from a full-image decode (host), though no
+  seam was visible on the host or in the phone renders.
+- **231-token prompts are not usable yet.** The phone compiled the variant and
+  the patch applies cleanly, but no generating app reads `231_masked.patch`:
+  Nightmare needs new SD1.5 code (chunked CLIP, the `encoder_attention_mask`
+  input bound by name). Not rendered.
+- **Other chips:** only v79 was compiled on a phone; the host compiled v73 (and
+  v79 for 512 × 768). Builds for older chips accept the choices, untested.
 
 ## LoRA behavior
 
@@ -197,6 +253,34 @@ DPM++ 2M at the named step count, CFG 1 for Lightning, Hyper-SD and Turbo
 DPM++ 2M, 20 steps, CFG 7.5, which gives a baked speed LoRA no speed-up
 ([notes/2026-12-01-speed-loras.md](../notes/2026-12-01-speed-loras.md)).
 Host-tested only; the settings are the notes' proposals, not measured renders.
+
+**Speed LoRAs (DMD2, LCM, Lightning, Hyper-SD, Turbo): bake them into a plain
+export.** Findings from the host and from reading the code (2026-12-01; no
+phone render yet):
+
+- **The bake is complete.** The seven public SDXL speed LoRAs checked (DMD2
+  F32 and F16, Lightning 4- and 8-step, LCM-LoRA, Hyper-SDXL 8-step and
+  12-step CFG) are kohya files, and the native merge maps 788 of 788 UNet
+  modules with no unmatched tensor in each (host).
+- **A Swap export's run-time LoRA does not carry them well.** Nightmare feeds
+  only the template's 750 linear LoRA targets, which hold 70 to 92 % of these
+  LoRAs' weight change (DMD2 92.2 %, Lightning 8-step 70.2 %; host
+  arithmetic); the rest is in 3x3 convs and is dropped without a message.
+  Nightmare's own A/B found DMD2 barely changing a Swap render on the phone
+  (28.2 dB from the no-LoRA render, against 11.9 dB on a PC), with blurry
+  output; the Swap LoRA path's in-graph accuracy is the prime suspect and was
+  never scored for the shipped v2.1 template.
+- **Sampler.** Nightmare's Euler, Euler A and DPM++ SDE trailing timesteps are
+  off by one step (no t = 999 at 4 to 8 steps), which matters for distilled
+  LoRAs. It is fixed in a Nightmare branch, not in a released version, so the
+  `config.json` above names DPM++ 2M for Lightning, Hyper-SD and Turbo.
+- **Speed comes only from fewer UNet calls**: 4 to 8 steps at CFG exactly 1.0
+  (which skips the unconditional pass) against 40 calls at 20 steps and
+  CFG 7.5.
+- Not yet measured: whether the plain template's fixed activation ranges, which
+  were calibrated without distilled or CFG-1 trajectories, cost a baked speed
+  LoRA detail. A rented-host run (fp32 ablation, the Swap LoRA path and a
+  baked DMD2 in the x86 simulator) is in progress.
 
 ### Text-encoder LoRA
 
@@ -277,6 +361,34 @@ of adapter effect and broader adapter coverage remain outstanding.
 - SDXL compilation uses storage-backed allocations, including small-object
   pooling. Available storage and I/O performance matter alongside physical RAM.
   Backing allocation totals are not resident-memory measurements.
+- **Free-storage gates.** A compile that uses the storage-backed allocator
+  checks free space in its work directory first and stops with a message
+  naming the amount: SDXL UNet 14 GB, SDXL VAE 8 GB, SD1.5 UNet on a low-RAM
+  phone 5 GB (`Converter.heapStorageNeed`). Measured on the S25 Ultra
+  (2026-12-01): the SDXL UNet compile's heap files peaked at 12,640 MiB and the
+  SDXL VAE decoder's at 7,077 MiB (encoder 3,948 MiB), while the earlier check
+  asked for about 1.3 GB; that run passed only because space had been freed
+  first. The gates are those peaks plus margin, from one checkpoint. The SDXL
+  VAE source download still checks only its own size plus 1 GB.
+- **Flash writes of the storage-backed allocator are not yet measured for
+  SDXL.** In a shell compile of one Anima DiT part at 1024 px (not an app
+  feature; S25 Ultra, 2026-12-01,
+  [notes/2026-12-01-phone-tests-2.md](../notes/2026-12-01-phone-tests-2.md)),
+  the compiler with the same allocator became I/O bound on its own heap files
+  (13.5 GiB heap peak, process in state D, 0.5 to 1 core busy) and had written
+  637 GB (`/proc/<pid>/io` `write_bytes`) against 15.6 GB read when it was
+  stopped by hand after 42 min, unfinished. That is flash wear, not only time.
+  The SDXL UNet compile uses the same allocator with a 14 GB budget; its write
+  volume is being measured. The conversion report does not record bytes
+  written yet.
+- **An in-app SDXL conversion took 60 min 28 s** on the S25 Ultra
+  (WAI-REALISM-Illustrious v1.0, 2026-12-01): copy 16.0 s, CLIPs 18.9 s, SDXL
+  VAE 21.4 min including the download, UNet weights 210.8 s, **UNet compile
+  34.7 min** at 5.87 GiB peak RSS, zip 15.0 s; lowest MemAvailable 2.19 GiB,
+  lowest free storage 8.8 GiB. A plain SDXL conversion recorded in September
+  took 437 s in all. The cause is unknown: the phone was fast charging from a
+  low battery, thermally throttled at times and in use, and nothing in the
+  report points at a failure. A repeat on an idle, cool phone is needed.
 - **Low-RAM mode:** phones reporting under 10 GiB compile the SD1.5 UNet with the
   same allocator. Two reports from one 8 GB SM8450 (7.5 GB reported) showed the
   plain and inpaint UNet compiles with the same anonymous-memory profile, both
@@ -288,8 +400,9 @@ of adapter effect and broader adapter coverage remain outstanding.
   identical to a normal compile apart from the 2 bytes that differ between any
   two normal compiles. **Not yet run inside the app on an 8 GB phone.**
 - The checkpoint and LoRA copies are deleted after the weight stage, before the
-  compile, and each output is deleted once it is in the export ZIP. Measured
-  peak-storage figures above predate both changes.
+  compile, and each output is deleted once it is in the export ZIP. The
+  low-RAM mode's ~4.6 GB storage figure above predates both changes; the
+  2026-12-01 SDXL figures do not.
 - **Converted models are specific to the phone's chip.** On the phone, the
   compiler builds each context for the device's own HTP arch, not the
   `dsp_arch` in `htp_config.json`: contexts compiled on the S25 Ultra report
@@ -319,8 +432,9 @@ of adapter effect and broader adapter coverage remain outstanding.
   and the FP16 VAE graphs failed there at their float32 to float16 node
   (`MODEL_GRAPH_OP_VALIDATION_ERROR`, three reports on 27 September). SD1.5
   conversions on these two chips now compile the integer VAE templates
-  ([Builds for older chips](#builds-for-older-chips)); untested on either
-  phone. Another SoC without fp16 still stops with a clear message.
+  ([Builds for older chips](#builds-for-older-chips)). An integer-VAE export
+  renders in Nightmare on a v79 phone, but neither chip has run a conversion
+  or a render yet. Another SoC without fp16 still stops with a clear message.
 - Active conversion inputs, backing files and outputs live under the app's
   `noBackupFilesDir/conversion-work`, outside Android's reclaimable cache.
   The service removes them explicitly after conversion.
@@ -333,9 +447,12 @@ of adapter effect and broader adapter coverage remain outstanding.
 A phone with a newer HTP than the target can build an export for an older
 chip: *Build for* on the Convert tab, shown only when the phone is newer than
 at least one target. Targets: v75 (8 Gen 3, SoC model 57), v73 (8 Gen 2, 43)
-and v69 (8 Gen 1, 36), each with 8 MB VTCM. They are offered for SD1.5
+and v69 (8 Gen 1, 36), each with 8 MB VTCM, and "v73, 2 MB" (8s Gen 3,
+SoC model 68, 2 MB VTCM, no FP16). They are offered for SD1.5
 models only: the SDXL UNet under box64 outgrew a 12 GB phone (below;
-`OldChip.SDXL_MEASURED` stays false), and v69 will never take SDXL. An export built for
+`OldChip.SDXL_MEASURED` stays false), and v69 will never take SDXL. SDXL for
+an older chip is built on a PC instead ([PC conversion](PC.md); host-measured,
+no PC export has been loaded on a phone yet). An export built for
 a target runs on that chip and newer ones; its name ends in the target
 (`_v73`) and `swap_features.json` carries
 `"target":{"id","dsp_arch","soc_model","vtcm_mb"}` before `detail`.
@@ -387,9 +504,26 @@ Limits:
   decoder 44 to 53 dB mean, 40 to 50 dB worst PSNR against fp32 over seven
   SD1.5 checkpoints (three held out), about 9 to 18 dB below the FP16 VAE;
   both graphs and the plain SD1.5 UNet compile for SoC 85, SoC 68 (2 and
-  8 MB) and SoC 43 with no FP16 kernels. Not measured: any phone load or
-  render on SM8735 or SM8635, and the SD1.5 inpaint and Swap UNets for SoC
-  68 or 85. SDXL has no integer VAE, so this target is SD1.5 only.
+  8 MB) and SoC 43 with no FP16 kernels. SDXL has no integer VAE, so this
+  target is SD1.5 only.
+- **The "v73, 2 MB" export renders in Nightmare Mobile** (phone, S25 Ultra,
+  DreamShaper 8, Nightmare 1.6.359, 2026-12-01,
+  [notes/2026-12-01-phone-tests.md](../notes/2026-12-01-phone-tests.md)).
+  Built in the app in 715.9 s (11 min 55 s), 3.5 times the 8 MB v73 target's
+  203.6 s, because the compiler tiles much more with 2 MB of VTCM (the x86
+  compiles of the decoder, 302.6 s, and the UNet, 276.4 s at 5.05 GiB, dominate);
+  lowest MemAvailable 2.19 GiB. Its SoC 68 / 2 MB contexts, uint16-I/O VAE
+  included, load and run on the v79 phone, and its renders score 49.62 and
+  48.74 dB against the phone's own export for the same prompts and seeds (max
+  difference 16 to 20 levels, 0.013 to 0.021 % of pixels off by more than 8).
+  With the FP16 decoder swapped in, the render is bit-identical to the phone's
+  own, so the whole difference is the integer decoder, within 1 to 2 dB of the
+  host estimate. Not distinguishable at 1x. **Slower on this phone**: about
+  200 ms per UNet call against 99 ms and 390 to 580 ms per decode against 290
+  to 306 ms, so a 20-step render takes about 8.7 s against 4.7 s while the HTP
+  runs at full clock. That is a 2 MB tiling run on an 8 MB v79 and says
+  nothing about speed on a real SM8635. Not measured: any load or render on
+  an SM8735 or SM8635, and the SD1.5 inpaint and Swap UNets for SoC 68 or 85.
 - **Full SD1.5 export, measured in the app** (S25 Ultra, DreamShaper 8,
   2026-12-01, [notes/2026-12-01-oldchip-e2e.md](../notes/2026-12-01-oldchip-e2e.md)):
   *Build for v73* took 203.6 s against 176.6 s for the phone's own export,
@@ -406,8 +540,10 @@ Limits:
   in graph optimization after 27 min at 6.63 GB resident peak plus 2.1 to
   2.9 GB swapped, and the phone hung until forced off (the shell process had
   `oom_score_adj -1000`, so nothing could kill it). No context was written.
-  A PC or rented x86 host runs the same generator; a 16 GB phone is a
-  projection, untested.
+  A PC or rented x86 host runs the same generator: `pc/npuforge_pc.py`
+  compiled plain SDXL for v75 and v79 on a rented host (3,042 s for both, at
+  15.6 GB peak RSS; [PC.md](PC.md)), but no such export has been loaded on a
+  v75 phone yet. A 16 GB phone is a projection, untested.
 - The storage-backed compiler allocator is a bionic preload and does not
   apply under box64, so low-RAM phones (under 10 GiB) are not offered
   targets.
@@ -423,6 +559,8 @@ Limits:
 | Approximately 4 GB free working storage; 1.3 GB finished model        | Historical SD1.5 pipeline; not current full-pipeline or SDXL requirements                       |
 | 437 seconds total conversion, 15 seconds generation                   | Reported SDXL O=3 MOP run at 1024 × 1024, 8 steps, CFG 1, LCM/Karras; shared-component pipeline |
 | 45.8 seconds generation                                               | Full-component `waiIllustriousSDXL_v170`, 1024 × 1024, 30 steps, CFG 7                          |
+| 176.6 s conversion; 3.5 to 4.0 s per 512 × 512, 20-step render        | Phone, S25 Ultra, in the app, DreamShaper 8, Nightmare Mobile 1.6.359 (2026-12-01)              |
+| 3,627.8 s conversion; 42 to 50 s per 1024 × 1024, 28-step render (warm) | Phone, S25 Ultra, in the app, WAI-REALISM-Illustrious v1.0, CFG 6, Nightmare Mobile 1.6.359; warm, charging, in-use phone (2026-12-01) |
 
 The reported 41% phone RAM during the SDXL O=3 run was a snapshot, not a peak.
 Neither a universal RAM bound nor reliable operation on 8 GB devices has been

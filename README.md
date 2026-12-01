@@ -19,7 +19,8 @@ inference workflows, but no equivalent in-app SDXL conversion path.
 
 Once the APK and checkpoint are on the phone, SD1.5 conversion runs offline. The
 app uses bundled graph templates and tokenizer data. Two files are downloaded once,
-only when needed: SDXL conversions use precompiled SDXL VAE contexts (~192 MB), and
+only when needed: SDXL conversions download the SDXL fp16-fix VAE weights (335 MB)
+and compile them on the phone once, and
 turning a plain SD1.5 checkpoint into an inpainting model uses the SD1.5 inpainting
 difference (1.7 GB). Both can also be imported from a file. Template preparation and
 building the APK are developer tasks performed separately on a workstation.
@@ -249,9 +250,10 @@ artifact boundaries and outstanding distribution questions.
 - **SD1.5 inpainting template**: calibrated on Lykon's DreamShaper 8 Inpainting
   (CreativeML OpenRAIL-M), exported with Local Dream's modified diffusers UNet
   (xororz, CC BY-NC 4.0).
-- **SDXL VAE contexts** (downloaded on demand): precompiled and hosted by Mr.J in
-  [`Mr-J-369/Fancy-AI`](https://huggingface.co/Mr-J-369/Fancy-AI); see that
-  repository for terms.
+- **SDXL VAE** (downloaded on demand, compiled on the phone):
+  [`madebyollin/sdxl-vae-fp16-fix`](https://huggingface.co/madebyollin/sdxl-vae-fp16-fix), MIT.
+  Up to 1.0.12 the app downloaded VAE contexts precompiled by Mr.J
+  ([`Mr-J-369/Fancy-AI`](https://huggingface.co/Mr-J-369/Fancy-AI)).
 - **hf-mirror.com**: an independent Hugging Face mirror, used as a download source.
 - **Qualcomm QAIRT** runtime and compiler; **MNN** (Alibaba, Apache-2.0) text-encoder format.
 

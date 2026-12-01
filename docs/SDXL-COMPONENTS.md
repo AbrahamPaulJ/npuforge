@@ -1,9 +1,16 @@
 # Checkpoint-owned SDXL components
 
-The app converts SDXL UNet, CLIP-L, CLIP-G, token/position embeddings, and VAE
-encoder/decoder weights from the selected single-file checkpoint. Only the
-standard tokenizer is shared. [SD1.5 now has the same component ownership](SD15-COMPONENTS.md),
-with its own text-encoder graph and 512px VAE templates.
+The app converts SDXL UNet, CLIP-L, CLIP-G and token/position embeddings from
+the selected single-file checkpoint. The VAE is the exception: both VAE
+contexts are built from `madebyollin/sdxl-vae-fp16-fix` (MIT), compiled on the
+phone once for its own arch and cached, because HTP computes the VAE in FP16
+and the stock SDXL VAE overflows there (black images, September 2026). The
+checkpoint's own VAE tensors are neither required nor read
+(`CheckpointInfo` checks only the CLIP manifest for SDXL). The standard
+tokenizer is shared.
+[SD1.5 has the same component ownership](SD15-COMPONENTS.md), with its own
+text-encoder graph and 512px VAE templates, and there the VAE is the
+checkpoint's.
 
 The user-confirmed Pony diagnostic showed that replacing the CLIPs fixed that
 model while preserving its compiled UNet and VAE. The user subsequently confirmed
@@ -19,12 +26,19 @@ checkpoint. Other derivatives, image-to-image and other phones still need testin
    from `components_sdxl/clip_recipe.bin`. The recipe contains sparse graph bytes
    and tensor mappings, without learned donor payloads. Output weights come from
    the checkpoint, processed one row at a time.
-3. `libtplconv.so` writes a weight pack for each VAE graph. Rule 6 writes IEEE
-   FP16 with round-to-nearest-even; rule 7 writes FP32. Conv permutations and
-   trailing singleton removal preserve the generated graph's tensor layout.
-   Non-finite values and FP16 weight overflow fail conversion.
-4. The QNN compiler builds each VAE context in a separate process, retaining only
-   its output before starting the next graph. The existing UNet pipeline follows.
+3. VAE, only when no matching cached build exists (`SdxlVae`, stamp: fp16-fix
+   SHA-256 prefix, QAIRT version, template version, SoC): download the pinned
+   fp16-fix `sdxl.vae.safetensors` (334.6 MB), add the `first_stage_model.`
+   prefix so the templates read it like a checkpoint, then `libtplconv.so`
+   writes a weight pack for each VAE graph. Rule 6 writes IEEE FP16 with
+   round-to-nearest-even; rule 7 writes FP32. Conv permutations and trailing
+   singleton removal preserve the generated graph's tensor layout. Non-finite
+   values and FP16 weight overflow fail conversion.
+4. The QNN compiler builds each VAE context in a separate process with the
+   storage-backed allocator (free-storage gate 8 GB), retaining only its output
+   before starting the next graph; the contexts are cached in
+   `filesDir/vae_sdxl` and copied into every later SDXL export. The existing
+   UNet pipeline follows.
 5. Assembly requires every output file and exports the existing flat ZIP names,
    `SDXL` marker and `231_masked_v1` contract. Temporary packs/checkpoints are
    removed before ZIP assembly to reduce peak storage.
@@ -43,8 +57,13 @@ and standard deviation `[1,4,128,128]`. Decoder input is planar float32
 ## Limits
 
 - HTP runs floating graphs in FP16 internally. Float32 external tensors do not
-  provide float32 VAE arithmetic. The tested Pony VAE matches FP16-fix weights;
-  arbitrary VAEs requiring upcasting can still overflow during inference.
+  provide float32 VAE arithmetic, which is why the VAE is always fp16-fix and
+  never the checkpoint's: a checkpoint whose VAE differs from SDXL's (a custom
+  fine-tuned VAE) decodes with fp16-fix weights instead. The stock SDXL VAE
+  through the same FP16 template fails globally on the simulator (15 to 20 dB,
+  outputs from -18.6 to 10.1).
+- Phones without FP16 (SM8735, SM8635) cannot compile this VAE; SDXL stops
+  there with a message. There is no integer SDXL VAE.
 - The existing fixed UNet activation ranges and QNN device target are unchanged.
   Using a checkpoint's components does not prove every SDXL derivative works.
 - Kohya text-encoder LoRA is merged into both CLIPs before they are written:
@@ -106,6 +125,26 @@ Detailed reproduction: [CLIP authoring](CLIP-COMPONENTS.md) and
 - A saved full-resolution Pony decoder fixture is finite in FP32 and FP16;
   FP16 relative RMSE versus FP32 is 0.0832%. This is a host arithmetic check,
   not a QNN device inference comparison.
+- **Phone-built VAE against Mr.J's downloaded decoder** (the one 1.0.12 and
+  earlier copied into every SDXL export). x86 HTP simulator, five WAI portrait
+  latents: the template decoder scores 50.8 to 56.4 dB against a GPU fp32
+  decode with no pixel off by more than 0.1 (its error is a uniform offset);
+  Mr.J's scores 40.9 to 42.2 dB with 79 to 381 such pixels, in grey dots at
+  nostrils, pupils and eye corners (`notes/2026-12-01-gpu-quality.md` B2).
+  Phone, S25 Ultra, Nightmare Mobile 1.6.359, six portraits from
+  WAI-REALISM-Illustrious v1.0, same UNet, seeds and latent, only the decoder
+  swapped: Mr.J's decoder shows 2 to 16 lifted dark blobs of 4 px or more per
+  image, the phone-built one none; the two agree to 38.1 to 42.8 dB elsewhere
+  (`notes/2026-12-01-phone-tests.md` §2). Mr.J's context is a quantized graph
+  (about one byte per weight, `Quantize` kernels), not an FP16 one; its fixed
+  activation ranges clip the outlier activations of the darkest pixels
+  (inferred from the simulator's activation ranking). Decode time on the phone:
+  phone-built 1.6 to 2.5 s, Mr.J's 1.2 to 1.3 s per 1024 px image. The
+  phone-built encoder has not yet been exercised by a render.
+- QAIRT 2.28 cannot build this FP16 decoder (x86 compiler stops at the first
+  mid-block GroupNorm, `q::InstanceNorm_sf.fp16.tcm`, for v69 to v79), so the
+  "2.28 decoder" testers used to clear the dots was a different artifact, not
+  identified.
 - Kotlin compilation and full app lint pass with no lint issues.
 - Debug APK assembly passes. Its component assets and native converter binaries
   match the local inputs byte for byte; native load segments use 16 KB alignment.

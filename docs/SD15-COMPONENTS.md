@@ -20,6 +20,15 @@ fallback. Native writers reject non-finite component weights and FP16 overflow.
   outputs `[1,4,64,64]`.
 - VAE decoder: float32 planar `[1,4,64,64]` input to `[1,3,512,512]` output.
   The generator continues to apply latent scaling `0.18215` outside the graphs.
+- Integer VAE, for chips without FP16 (SM8735, SM8635, and the "v73, 2 MB"
+  build target): `components_sd15/vae_{encoder,decoder}_int`, int8 weights,
+  uint16 activations and **uint16 graph I/O** with a per-tensor scale and
+  offset fixed in the template (read from the context's tensor metadata), same
+  shapes, names and output order. Float32 I/O is impossible on those chips:
+  any float32 boundary inserts a Convert node that their op validator rejects.
+  Nightmare Mobile reads uint16 VAE I/O since 1.6.033. Phone result (S25 Ultra,
+  2026-12-01): 48.7 to 49.6 dB against the FP16 decoder's render, slower;
+  [LIMITS.md](LIMITS.md#builds-for-older-chips).
 - QNN: QAIRT 2.50, 8 MB VTCM and the existing SD1.5 compiler settings; the config
   names v73/soc43, but on-phone compiles build for the phone's own HTP arch ([LIMITS.md](LIMITS.md)).
   VAE internal floating arithmetic is FP16 despite float32 external tensors.
@@ -27,23 +36,37 @@ fallback. Native writers reject non-finite component weights and FP16 overflow.
 
 ## Extra sizes and 231-token prompts
 
-**Host and x86 simulator evidence only; no phone run yet.** A plain SD1.5 export
-can add UNet patches for 512x768, 768x512 and 231-token prompts
-([LIMITS.md](LIMITS.md#sd15-extra-sizes-and-231-token-prompts),
-[the measurements](../notes/2026-12-01-sd15-512x768-231tok.md)). The components
-do not change:
+A plain SD1.5 export can add UNet patches for 512x768, 768x512 and 231-token
+prompts ([LIMITS.md](LIMITS.md#sd15-extra-sizes-and-231-token-prompts); host and
+simulator measurements in
+[notes/2026-12-01-sd15-512x768-231tok.md](../notes/2026-12-01-sd15-512x768-231tok.md),
+phone measurements in [notes/2026-12-01-phone-tests-2.md](../notes/2026-12-01-phone-tests-2.md)).
+
+**Phone result** (S25 Ultra, DreamShaper 8, Nightmare Mobile 1.6.359,
+2026-12-01): the 512x768 and 768x512 compiles took 341.8 s and 339.4 s against
+173.9 s for the main UNet and peaked 39 % and 27 % above its 4.90 GiB; the
+231-token compile took 164.6 s at +1 %. Patches in the export: 7.2, 4.4 and
+3.2 MB. Nightmare listed all three sizes and rendered them cleanly: 20 steps in
+3.5 to 3.75 s at 512x512, 5.3 to 5.6 s at 512x768 and 768x512. The 231-token
+patch was compiled but not rendered, because no generating app reads it yet.
+
+The components do not change:
 
 - **CLIP** stays the 77-token graph. A 231-token prompt is three 77-token chunks
   (BOS, up to 75 tokens, padding 49407), each encoded separately with the
   model's clip skip and concatenated; unused chunks are zeros. The UNet's
   `encoder_attention_mask` [1,231] is 1.0 over every position of a used chunk
   and 0.0 elsewhere, the convention of Nightmare's SDXL `231_masked_v1` path.
-  The empty uncond prompt is one chunk, mask [1,0,0] by chunk.
+  The empty uncond prompt is one chunk, mask [1,0,0] by chunk. This is the
+  contract measured on the simulator; Nightmare's SD1.5 path does not implement
+  it yet.
 - **VAE** stays the 512 graphs. Nightmare decodes other sizes by tiling the 512
-  decoder (64-latent tiles, at least 16 overlap). In fp32 that tiling alone is
-  28 to 37 dB from a full-image decode at 512x768 and 768x512; a dedicated
-  decoder graph built the same way scored 73 to 76 dB on the simulator, but no
-  app can use one today, so none is shipped.
+  decoder (64-latent tiles, at least 16 overlap; two decoder calls per
+  non-square render on the phone). In fp32 that tiling alone is 28 to 37 dB
+  from a full-image decode at 512x768 and 768x512 (host), with no visible seam
+  on the host or in the phone renders; a dedicated decoder graph built the same
+  way scored 73 to 76 dB on the simulator, but no app can use one today, so
+  none is shipped.
 
 ## Authoring and assets
 
@@ -55,6 +78,7 @@ clip_requirements.json
 tokenizer.json
 vae_encoder/{libqnn_model.so,recipe.bin,tpl_trim.pack,requirements.json,sources.txt,htp_config.json}
 vae_decoder/{libqnn_model.so,recipe.bin,tpl_trim.pack,requirements.json,sources.txt,htp_config.json}
+vae_encoder_int/, vae_decoder_int/   (the integer VAE, same files; [BUILD.md](BUILD.md))
 ```
 
 The source tools are shared with SDXL. See [CLIP authoring](CLIP-COMPONENTS.md)
@@ -105,4 +129,8 @@ twelfth layer, so that layer's modules are reported unmatched. Clip skip is bake
 exported `clip_v2.mnn`; the app offers 1 or 2 (default 2, the earlier contract;
 [CLIP-COMPONENTS.md](CLIP-COMPONENTS.md) §SD1.5). VAEs requiring full float32 arithmetic are
 not supported by these HTP templates. End-to-end phone conversion and rendering
-with the expanded SD1.5 pipeline remain unverified.
+with the expanded SD1.5 pipeline is measured for one checkpoint: DreamShaper 8,
+converted in the app on the S25 Ultra in 176.6 s and rendered in Nightmare
+Mobile 1.6.359 (2026-12-01, `notes/2026-12-01-oldchip-e2e.md`). Other
+checkpoints, img2img with the converted encoder and text-encoder LoRA have no
+phone result yet.

@@ -26,7 +26,7 @@
     <string name="stage_lora">Reading LoRA…</string>
     <string name="add_lora">Add LoRA</string>
     <string name="name_blank">Give the model a name.</string>
-    <string name="name_long">Too long — keep it under 80 characters.</string>
+    <string name="name_long">Too long: keep it under 80 characters.</string>
     <string name="name_chars">Cannot contain / \ : * ? \" &lt; &gt; |</string>
     <string name="name_dot">Cannot start with a dot.</string>
     <string name="name_space">No leading or trailing spaces.</string>
@@ -40,8 +40,8 @@
     <string name="long_prompt_chip">231-token prompts</string>
     <string name="extra_sizes_note">Each choice builds one more model after the main one, taking about as long again or longer, and adds 3 to 8 MB to the export. Nightmare Mobile offers the extra sizes as they are; 231-token prompts need support in the generating app, which Nightmare Mobile does not have yet.</string>
     <plurals name="extra_sizes_cost">
-        <item quantity="one">%1$d extra model, built after the main one: about as long again or longer, up to about 30%% more memory than the main build (measured on a PC, not yet on a phone), about 1 GB of free storage while it builds and 3 to 8 MB in the export.</item>
-        <item quantity="other">%1$d extra models, each built after the main one: each about as long again or longer, up to about 30%% more memory than the main build (measured on a PC, not yet on a phone), about 1 GB of free storage while it builds and 3 to 8 MB in the export.</item>
+        <item quantity="one">%1$d extra model, built after the main one: about as long again or longer, up to about 40%% more memory than the main build (measured on a phone), about 1 GB of free storage while it builds and 3 to 8 MB in the export.</item>
+        <item quantity="other">%1$d extra models, each built after the main one: each about as long again or longer, up to about 40%% more memory than the main build (measured on a phone), about 1 GB of free storage while it builds and 3 to 8 MB in the export.</item>
     </plurals>
     <string name="stage_compile_target">Building the model for %1$s…</string>
     <string name="stage_assemble">Saving the converted model…</string>
@@ -63,7 +63,7 @@
     <string name="language_en">English</string>
     <string name="language_ru">Русский</string>
     <string name="language_zh">简体中文</string>
-    <string name="part_status_absent">—</string>
+    <string name="part_status_absent">-</string>
     <string name="copy_log">Copy log</string>
     <string name="log_copied">Log copied to clipboard</string>
     <string name="ram_status_optimal">Optimal</string>
@@ -76,8 +76,8 @@
     <string name="info_use_body">Convert an SD1.5 or SDXL .safetensors checkpoint, then import the ZIP from Download/npuforge into Fancy-Ai or Nightmare Mobile. Conversion works offline.</string>
     <string name="stage_vae_download">Downloading the SDXL VAE source…</string>
     <string name="info_formats_title">Models and LoRAs</string>
-    <string name="info_spec_sd15">SD1.5: 512 × 512 — Snapdragon 8 Gen 1 and above</string>
-    <string name="info_spec_sdxl">SDXL: 1024 × 1024 — Snapdragon 8 Gen 3 and above</string>
+    <string name="info_spec_sd15">SD1.5: 512 × 512, Snapdragon 8 Gen 1 and above</string>
+    <string name="info_spec_sdxl">SDXL: 1024 × 1024, Snapdragon 8 Gen 3 and above</string>
     <string name="info_spec_sd15_inpaint">SD1.5 inpainting: 9-channel inpainting checkpoints (\"-inpainting\" releases) are detected automatically and export an inpainting model</string>
     <string name="mode_label">Convert as</string>
     <string name="mode_txt2img">Text-to-image</string>

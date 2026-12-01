@@ -39,7 +39,7 @@
     <string name="long_prompt_chip">231 token 提示词</string>
     <string name="extra_sizes_note">每个选项都会在主模型之后再编译一个模型，耗时与主模型相当或更长，并让导出文件增加 3 到 8 MB。Nightmare Mobile 可直接使用额外尺寸；231 token 提示词需要生成应用支持，Nightmare Mobile 目前尚不支持。</string>
     <plurals name="extra_sizes_cost">
-        <item quantity="other">额外模型 %1$d 个，每个都在主模型之后编译：耗时与主模型相当或更长，内存占用最多比主模型高约 30%%（在电脑上测得，尚未在手机上测量），编译期间需要约 1 GB 可用存储空间，并在导出文件中占 3 到 8 MB。</item>
+        <item quantity="other">额外模型 %1$d 个，每个都在主模型之后编译：耗时与主模型相当或更长，内存占用最多比主模型高约 40%%（在手机上测得），编译期间需要约 1 GB 可用存储空间，并在导出文件中占 3 到 8 MB。</item>
     </plurals>
     <string name="stage_assemble">正在保存转换后的模型…</string>
     <string name="keep_open">应用开启时屏幕将保持常亮。切换到其他应用时转换仍会在后台继续。</string>
@@ -60,7 +60,7 @@
     <string name="language_en">English</string>
     <string name="language_ru">Русский</string>
     <string name="language_zh">简体中文</string>
-    <string name="part_status_absent">—</string>
+    <string name="part_status_absent">-</string>
     <string name="copy_log">复制日志</string>
     <string name="log_copied">日志已复制到剪贴板</string>
     <string name="ram_status_optimal">充足</string>
@@ -73,8 +73,8 @@
     <string name="info_use_body">转换 SD1.5 或 SDXL 的 .safetensors 检查点，然后将 Download/npuforge 中的 ZIP 导入 Fancy-Ai 或 Nightmare Mobile。转换可离线完成。</string>
     <string name="stage_vae_download">下载 SDXL VAE 源文件…</string>
     <string name="info_formats_title">模型与 LoRA</string>
-    <string name="info_spec_sd15">SD1.5：512 × 512 — 骁龙 8 Gen 1 及更高版本</string>
-    <string name="info_spec_sdxl">SDXL：1024 × 1024 — 骁龙 8 Gen 3 及更高版本</string>
+    <string name="info_spec_sd15">SD1.5：512 × 512，骁龙 8 Gen 1 及更高版本</string>
+    <string name="info_spec_sdxl">SDXL：1024 × 1024，骁龙 8 Gen 3 及更高版本</string>
     <string name="info_spec_weights">检查点：支持 F16、F32 和 BF16 权重</string>
     <string name="info_spec_loras">LoRA：请在转换前添加 LoRA；其 UNet 和文本编码器权重都会合并，强度会固化到导出的模型中</string>
     <string name="info_help_title">转换失败？</string>

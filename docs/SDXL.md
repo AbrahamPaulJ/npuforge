@@ -5,15 +5,55 @@ completed on a Samsung Galaxy S25 Ultra (SM-S938B, SM8750, HTP v79) on
 2026-09-15. The current configuration is O=3 with source-destructive memory
 reuse disabled. SD1.5 retains its separate template and conversion path.
 
-The current app converts checkpoint-owned CLIP-L, CLIP-G, VAE encoder and VAE
-decoder as well as the UNet. The latest test APK received a successful field
-report after allocator, workspace and LoRA compatibility fixes. No post-fix
-per-device logs accompanied that confirmation.
+The current app converts checkpoint-owned CLIP-L and CLIP-G as well as the
+UNet, and builds the VAE encoder and decoder on the phone from the fp16-fix
+VAE (not the checkpoint's; [SDXL components](SDXL-COMPONENTS.md)). The latest
+test APK received a successful field report after allocator, workspace and LoRA
+compatibility fixes. No post-fix per-device logs accompanied that confirmation.
 
 [SDXL investigation](SDXL-INVESTIGATION.md) records the Pony CLIP-only and
 full-component Illustrious results, historical Vivo/Nubia failures and the
 changes addressing them. These results do not establish universal device or
 checkpoint compatibility.
+
+## Phone measurements, 1 December 2026
+
+S25 Ultra (SM8750, v79), npuforge 1.0.12-preview built from `f43af7f` (VAE
+built on the phone), WAI-REALISM-Illustrious v1.0 (SHA-256 `1e6eb29c...`),
+text-to-image, epsilon, Nightmare Mobile 1.6.359
+([notes/2026-12-01-phone-tests.md](../notes/2026-12-01-phone-tests.md) §2). The
+phone was fast charging from 11 %, thermally throttled at times and in use by
+its owner, so the times are not an idle-phone benchmark.
+
+| Stage | Time | Peak RSS | Storage heap peak |
+|---|---|---|---|
+| Copy checkpoint, check | 16.0 s | | |
+| CLIP-L and CLIP-G | 18.9 s | | |
+| SDXL VAE source download (334.6 MB) | 58.4 s | | |
+| VAE encoder weights + compile | 0.7 s + 349.5 s | 3.03 GiB | 3,948 MiB |
+| VAE decoder weights + compile | 1.3 s + 870.9 s | 4.06 GiB | 7,077 MiB |
+| UNet weights (tplconv) | 210.8 s | 5.03 GiB | |
+| UNet compile | 2,083.7 s (34.7 min) | 5.87 GiB | 12,640 MiB |
+| Save zip | 15.0 s | | |
+| **Total** | **3,627.8 s (60 min 28 s)** | | |
+
+Lowest MemAvailable 2.19 GiB, lowest swap free 9.34 of 12 GiB, lowest free
+storage 8.8 GiB. Export 3,913,466,591 B: `unet.bin` 2,657,755,360 B, phone-built
+`vae_decoder.bin` 153,706,608 B and `vae_encoder.bin` 102,807,720 B, all
+dspArch 79 / socModel 69 / 8 MB VTCM, float32 I/O.
+
+**Why the UNet compile took 34.7 min is not known.** A whole plain SDXL
+conversion recorded in September took 437 s at O=3; the compiler kept about
+10 cores busy when sampled at 29 min and nothing in the report points at a
+failure. A repeat on an idle, cool phone will separate the template from the
+conditions.
+
+Renders (1024 x 1024, 28 steps, CFG 6): UNet calls 572 to 791 ms (two per
+step), 42 to 50 s per render once warm (the first three, with the model load
+and a hotter phone, 74 to 91 s). VAE decode 1.6 to 2.5 s with the phone-built
+decoder, 1.2 to 1.3 s with Mr.J's. With Mr.J's decoder the renders show the
+grey dots testers reported; with the phone-built decoder they do not
+([SDXL components](SDXL-COMPONENTS.md#validation)).
 
 ## Historical compiler-configuration results
 
@@ -50,7 +90,8 @@ peak-RAM measurement was captured for either successful run.
   arithmetic (black images), so the encoder/decoder are compiled on the phone,
   once, from `madebyollin/sdxl-vae-fp16-fix` through the same VAE templates and
   cached ([LIMITS.md](LIMITS.md), checkpoint components). Up to 1.0.12 they
-  were Mr.J's precompiled v75 contexts, which fail on v73 phones.
+  were Mr.J's precompiled v75 contexts, which fail on v73 phones and cause the
+  grey dots in dark details.
 - CLIP-L stores FP16 weights; CLIP-G uses the verified MNN INT8 representation.
   VAE graph arithmetic on HTP is FP16, with float32 planar external tensors.
   This does not establish compatibility with VAEs requiring float32 arithmetic.
@@ -61,7 +102,7 @@ Illustrious text-to-image result; image-to-image still needs validation. Legacy 
 retained but are not inputs to new SDXL conversions. See
 [component conversion and authoring](SDXL-COMPONENTS.md).
 
-### Pony CLIP-only test — reported success, 16 September 2026
+### Pony CLIP-only test: reported success, 16 September 2026
 
 The diagnostic `v6-Pony-CLIP-test.zip` received a successful phone report. This diagnostic package
 replaced seven CLIP files with Pony's checkpoint-owned weights: `clip.mnn`,
@@ -78,7 +119,7 @@ diagnostic and was subsequently tested with Illustrious, below. Device
 compilation and adapter coverage remain separate evidence; see
 [the investigation](SDXL-INVESTIGATION.md) for current status.
 
-### Full-component Illustrious test — reported success, 16 September 2026
+### Full-component Illustrious test: reported success, 16 September 2026
 
 A successful full app conversion of `waiIllustriousSDXL_v170` was reported,
 with a recognizable generated image. The supplied screenshot records
@@ -133,14 +174,28 @@ increase inference memory; its isolated cost has not been measured.
 
 ## Storage-backed compiler allocations
 
-`native/compiler_heap.c` is preloaded only into SDXL compiler subprocesses,
-including their VAE and UNet compilation stages. It hooks C and C++ allocation
+`native/compiler_heap.c` is preloaded into SDXL compiler subprocesses,
+including their VAE and UNet compilation stages, and into the SD1.5 UNet
+compiles on phones reporting under 10 GiB ([LIMITS.md](LIMITS.md)). It hooks C and C++ allocation
 APIs and backs ordinary allocations with unlinked, preallocated files using
 `MAP_SHARED`. Direct SDK mappings and GPU/NPU-owned buffers are outside this
 interception path.
 
 The kernel can reclaim and reload file-backed pages. This requires free storage
 and incurs I/O; it does not create physical RAM or eliminate allocation failures.
+
+Storage need, measured on the S25 Ultra (2026-12-01): heap files peaked at
+12,640 MiB for the UNet compile, 7,077 MiB for the VAE decoder and 3,948 MiB for
+the encoder. Each storage-backed compile now checks free space first (SDXL UNet
+14 GB, SDXL VAE 8 GB; `Converter.heapStorageNeed`); the earlier check asked for
+about 1.3 GB.
+
+Flash writes are the open cost. A shell compile of an Anima DiT part at 1024 px
+with this allocator (not an app feature) turned I/O bound on its own heap files
+and had written 637 GB in 42 min when it was stopped
+([notes/2026-12-01-phone-tests-2.md](../notes/2026-12-01-phone-tests-2.md)).
+Whether an SDXL UNet compile also writes far more than its heap's size is being
+measured; the conversion report does not record bytes written yet.
 The current allocator handles three size ranges:
 
 - Requests below 8 KiB use 32 small-object size classes, starting at 16 bytes,
