@@ -48,8 +48,10 @@ behavior).
   measured; no result yet.
 - **Speed-LoRA rented-host run** (ablation, Swap LoRA path and baked DMD2 in the
   simulator), notes/2026-12-01-speed-loras.md §8.
-- **MOSS-Image DiT blocks on QNN** vs ggml-hexagon,
-  notes/2026-12-01-moss-qnn-blocks.md (uncommitted; phone timing pending).
+
+
+MOSS-Image on QNN was studied on a host and stopped (no port; 8.5 GB for 42
+int8 blocks at 1024, 61 min to compile one block): notes/2026-12-01-moss-qnn-blocks.md.
 
 ## Next step
 

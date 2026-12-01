@@ -46,14 +46,17 @@ simulator, and a plain template with DMD2 baked. Then a phone test: DMD2 baked
 at 1.0 and 0.8, LCM at 4 and 8 steps, CFG 1.0, against DPM++ 2M at 20 steps.
 Until then the docs say: bake speed LoRAs into a plain export.
 
-### 4. MOSS-Image DiT blocks on QNN (in progress)
+### 4. MOSS-Image DiT blocks on QNN (stopped)
 
 Question: would a QNN build of the MOSS-Image DiT beat Nightmare's
-ggml-hexagon engine on the S25 Ultra? Host so far
+ggml-hexagon engine on the S25 Ultra? Host results
 ([notes/2026-12-01-moss-qnn-blocks.md](notes/2026-12-01-moss-qnn-blocks.md)):
 FP16-activation blocks are accurate on the simulator (66.8 to 71.1 dB), W8A16
 from `qairt-quantizer` is broken (3.8 dB), int4 weights with FP16 activations
-do not exist on QAIRT 2.50. Phone timing of single blocks is the pending step.
+do not exist on QAIRT 2.50. All 42 int8-weight blocks would need about 8.5 GB
+at 1024 plus 0.9 to 1.2 GB of attention scratch per block, and one 1024 block
+took 61 minutes to compile. Stopped on 2026-12-01 before phone timing: no
+port; MOSS stays on ggml-hexagon.
 
 ### 5. Anima: 1024 px is a PC job
 
