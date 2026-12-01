@@ -291,10 +291,236 @@ Phone test (after the box):
   after the fix.
 - Ask the Hyper-12-step-CFG reporter for the error text or conversion report.
 
+## 9. Box run: GPU A/B, Swap LoRA-path emulation, simulator (1 December 2026)
+
+One rented Vast.ai instance (RTX A4000 16 GB, about 31 effective CPUs by cgroup quota, 251 GB RAM,
+shared host), reused from the PC-kit job and handed on to another job afterwards. Diffusers 0.31
+with CUDA for the full-precision work; QAIRT 2.50.0.260828 x86 `libQnnHtp.so` as compiler and simulator, v75 contexts built by the PC kit
+(`npuforge-pc`) from SDXL base 1.0. SDXL base 1.0 throughout, 1024x1024, CFG 1 (single pass).
+Started 09:42 UTC, finished 13:57 UTC (4 h 15 min): A/B 9 min including setup; Swap export
+and UNet compile 09:51 to 10:33; plain exports 10:06 to 10:31; six simulator calls in parallel 10:34 to
+12:22 (107 min each); the plain t = 999 pair 12:24 to 13:56; every GPU emulation or row job 1 to 3 min
+in between. Scripts, metrics and JPEG strips: `npuforge-work/2026-12-01-speedlora/box/`
+beside the repository (not in it). **[measured]** = on the box; **[inferred]** = reasoning from it.
+
+### 9a. Full-precision A/B: which cause matters (GPU)
+
+Setup [measured]: fp16 UNet, LoRA merged by hand in fp32 (so the module set and strength are exact),
+three neutral prompts (portrait, bicycle, fruit bowl) x seeds 1 and 2. Samplers are written out so
+Nightmare's lists run exactly: LCM with diffusers' boundary condition and fresh noise per step; Euler
+with Nightmare's sigma interpolation (t <= 0 reads sigma(0)) and initial sigma = the largest in the list.
+"Swap-fed" keeps only the 750 linear targets of `lora_targets.json` (drops the 38 3x3 convs). PSNR is
+the mean over the six images against the variant's correct full-strength reference; 22 variants x 6
+images in 366 s. Laplacian variance turned out not to measure blur here (Euler-on-DMD2 texture
+raises it), so the strips (`box/ab1/strip_dmd2.jpg`, `strip_lightning.jpg`) are the judgement.
+
+| variant | timesteps | PSNR vs reference | looks like |
+|---|---|---|---|
+| **DMD2 reference**: strength 1.0, all 788 modules, LCM | 999, 749, 499, 249 | | clean photo |
+| DMD2 strength 0.8 | same | 14.6 dB | same picture, slightly softer |
+| DMD2 Swap-fed (no 3x3 convs) | same | 15.2 dB | clean, a little more contrast; composition shifts on some seeds |
+| DMD2 Swap-fed at 0.8 | same | 14.2 dB | clean, softer |
+| DMD2 on Nightmare's LCM list | 999, 759, 499, 259 | **23.2 dB** | nearly identical to the reference |
+| DMD2 on Euler, correct trailing | 999, 749, 499, 249 | 11.5 dB | **over-sharpened, woven texture** |
+| DMD2 on Nightmare's old Euler | 749, 499, 249, -1 | 10.2 dB | **washed out, grainy texture** |
+| DMD2 on Nightmare's old Euler, 8 steps | 874 ... 124, -1 | 9.4 dB | heavy texture |
+| DMD2 Swap-fed, old Euler 8 steps (Nightmare's own A/B setting) | same | 11.2 dB | heavy texture |
+| DMD2 on Nightmare LCM, 12 steps | 999 ... 99 | 10.0 dB | over-contrasted, posterised, recognisable |
+| no LoRA, LCM 4 | 999, 749, 499, 249 | (11.3 dB to the reference) | a blurred smear |
+| Lightning 4-step **reference**, Euler trailing | 999, 749, 499, 249 | | clean |
+| Lightning 4-step on old Euler | 749, 499, 249, -1 | 13.4 dB | **washed out, grainy, wrong layout** |
+| Lightning 4-step Swap-fed | 999, 749, 499, 249 | 21.8 dB | clean |
+| Lightning 4-step strength 0.8 | same | 23.1 dB | clean |
+| Lightning 4-step on LCM | 999, 749, 499, 249 | 16.7 dB | softer |
+| Lightning 8-step reference / old Euler / Swap-fed | 999 ... 124 / 874 ... -1 / correct | - / 15.0 / 21.9 dB | clean / acceptable, other layout / clean |
+
+What this says [measured, full precision only]:
+- **The sampler is the decisive cause.** DMD2 is only right on LCM; every Euler list, correct or
+  Nightmare's, gives the textured or washed-out look at 4 and 8 steps. Lightning 4-step needs the
+  correct trailing list; Nightmare's off-by-one list (no t = 999, start at sigma(749)) gives a
+  washed-out, grainy picture. Lightning 8-step tolerates the old list better.
+- Nightmare's LCM list (759/259 instead of 749/249) is harmless for DMD2 (23 dB, visually the same).
+- Strength 0.8 and dropping the 3x3 convs each change the picture (14 to 15 dB, the composition of a
+  4-step sample moves easily) but neither blurs it or removes the speed-up in full precision.
+- At the UNet output the conv share matters more than its 7.8 % energy share suggests: on the
+  t = 999 and t = 499 rows of the DMD2 trajectory, the Swap-fed delta moves eps by 3.1 % and 15.3 % of
+  its norm against 4.5 % and 25.6 % for the full LoRA, cosine between the two effects 0.87 and 0.79.
+- Nightmare's earlier A/B (DMD2, Euler 8 steps) therefore tested a setting that is wrong even on the
+  PC: on Euler the PC picture changes completely too, but into texture, not into a DMD2 render.
+
+### 9b. What the shipped Swap v2.1 graph does to the LoRA path (graph recording)
+
+The PC kit records the template graph as the app composes it (`graphrec`, features: LoRA only). A
+parser for the recording (`box/scripts/grdump.py`) lists every tensor's encoding [measured]:
+- `la_i` / `lb_i` are u16 inputs on [-1, 1], but **the graph Converts both to u8 before each MatMul**
+  (`..._la_i_reshape_converted_UFIXED_POINT_8`, [-1, 0.992], step 1/128). The path is
+  `x @ la` (u16, calibrated window: median +-189 over the 722 live targets), `* lora_S` (u16, median
+  +-0.26), `@ lb` (u16, median +-0.76), then added into the projection.
+- **28 of the 50 `.w` targets have a dead window**: all 17 resnet `time_emb_proj` and all 11 1x1
+  `conv_shortcut` targets carry +-0.004 on `x @ la`, `* S` and `@ lb` (calibration never fed a LoRA
+  there). The 22 `proj_in` / `proj_out` targets have normal windows.
+- `lora_S` is u16 on [0, 0.05], step 7.6e-7. DMD2's packed S: max 1.02e-3, median 9.8e-5, min 1.5e-5
+  (20 steps at the smallest, about 2.5 % rounding).
+
+Full-precision emulation of that path (`box/scripts/emul.py`: forward hooks add `S * (x @ la) @ lb` at
+the 750 targets with the recorded encodings; base weights unquantized; same prompts and LCM steps)
+[measured]:
+
+| DMD2, PSNR vs Swap-fed fp (6 images) | dB |
+|---|---|
+| hooks, exact (sanity, fp16 rounding only) | 37.3 |
+| u8 `la`/`lb` only | 37.8 |
+| all windows | 19.8 |
+| all windows except the 28 dead ones | 34.6 |
+| u8 + all windows (the graph's path) | **19.8** |
+| u8 + windows except the dead ones | 36.2 |
+
+- u8 factors are harmless for these LoRAs: 0.8 % of `la` and 1.6 % of `lb` entries round to zero, the
+  per-target delta error is 0.4 % (energy-weighted; Lightning 4-step 0.6 %).
+- The loss comes from the **dead `time_emb_proj` / `conv_shortcut` windows**: `x @ la` saturates on
+  practically every value there (99.99 % on the up_blocks.2 `conv_shortcut` targets) and the result is
+  capped at +-0.004, so those 28 deltas are effectively dropped (feeding them zero gives the same
+  numbers, 9c). They hold only 1.2 % of DMD2's delta energy but a large share of its effect. With
+  them, DMD2 still renders as DMD2 with mild ghosting (bicycle wheel); Lightning 4-step (5.4 % of its
+  energy in `time_emb_proj`, 2.5 % in `conv_shortcut`) drops to 17.5 dB against its Swap-fed fp
+  render and sits closer to the no-LoRA render (21.4 dB) than to it: visibly soft and washed
+  (`box/ab1/strip_emul2.jpg`). Without the dead windows: 46.9 dB.
+- Elsewhere the LoRA path barely clips: `* S` never; `@ lb` on 4 targets (up_blocks.1 attentions.2
+  block 1 attn2.q 1.6 % of values, its attn1.q 0.2 %, two up_blocks.0 targets under 0.1 %).
+
+### 9c. Simulator: Swap v2.1 LoRA path at two DMD2 timesteps
+
+Setup [measured]: a Swap export of SDXL base with only LoRA kept (`npuforge-pc convert --kind swap
+--features lora --target v75`; the UNet compiled from the kit's recording in 1660 s, peak RSS 18.4 GB).
+Rows: the latent of prompt 0, seed 1 at t = 999 and t = 499 of the DMD2 LCM trajectory, text fed as
+Nightmare feeds it (462 tokens, 77 real, mask). DMD2 packed exactly as Nightmare's `packMerged` does
+(rank 64, alpha/r and strength in the down factor, max-abs normalisation, S = mA * mB), and an
+all-zero pack. Four `qnn-net-run` calls in parallel, 6438 to 6464 s each (about 4.7 cores and 5.7 GB
+RSS per call). References: diffusers fp32 with the packed delta merged.
+
+| row | zero LoRA vs fp32 | DMD2 run vs fp32 | DMD2 effect gain | effect cosine | emulation (9b) gain / cosine |
+|---|---|---|---|---|---|
+| t = 999 | 45.4 dB | 38.3 dB | 0.788 | 0.930 | 0.801 / 0.938 |
+| t = 499 | 44.5 dB | 22.5 dB | **0.646** | **0.904** | 0.653 / 0.910 |
+
+- The simulator agrees with the full-precision emulation within 0.013 in gain. In the emulation, the
+  path without the dead windows scores gain 1.000 and cosine 1.000 at both rows, and the path with the
+  28 dead targets fed zero scores exactly what the graph does (0.801 / 0.653). So **the dead windows
+  account for practically all of the graph's LoRA loss**; the u8 factors, the other windows and the
+  HTP arithmetic add almost nothing [measured].
+- The v2.1 LoRA path scores cosine 0.90 to 0.93 on DMD2, not the 0.513 v2.0 scored on its held-out
+  LoRA (§4).
+- Against the **full** DMD2 (all 788 modules, fp32), the Swap run's effect has gain 0.42 / 0.27 and
+  cosine 0.73 / 0.63 at t = 999 / 499. Two losses stack: the 38 3x3 convs are never fed (in fp32 the
+  Swap-fed effect has 0.67 / 0.60 of the full effect's norm, cosine 0.87 / 0.79), and the dead
+  windows remove another 20 to 35 % [measured].
+- Nightmare's own phone A/B (§4: DMD2 on Illustrious Swap exports, Euler 8 steps, phone LoRA against
+  no-LoRA 28.2 dB) is not what this graph computes for SDXL base: the emulated Swap path on the old
+  Euler 8-step list still moves the picture to 15.3 dB against no LoRA (exact Swap-fed: 13.9 dB),
+  into a washed, textured render (`box/ab1/strip_emul3.jpg`) [measured]. A near-null phone effect
+  therefore points at the run-time side (what reaches `lora_S` / `la_i` / `lb_i` on the phone) or the
+  phone's execution, not at the encodings [inferred; Illustrious weights and the phone's HTP were not
+  run here]. A Nightmare-side dump of the fed `lora_S` and one `la_i` would settle it.
+- Emulated renders on Nightmare's LCM 12-step list (the second report's setting): the graph's path
+  gives 12.8 dB against the exact Swap-fed render, an over-contrasted but sharp DMD2 picture, not a
+  blurred one [measured, emulation].
+
+### 9d. Plain template with DMD2 baked
+
+Pack: `npuforge-pc convert` with `--lora dmd2_sdxl_4step_lora_fp16:1.0` (all 788 modules, as the app
+bakes), and a no-LoRA control; both v75, 1265 s and 1540 s run side by side, peak RSS 15.6 GB.
+
+Activation windows [measured, fp32 on the GPU]: 484 module outputs of the plain template that map by
+name to a diffusers module (resnet conv1/conv2/conv_shortcut/time_emb_proj/norms/block output,
+attention proj_in, to_out, ff layers, norm3, conv_in, samplers, add_embedding), compared with that
+tensor's fixed u16 window from the recording. Rows: the DMD2 LCM trajectory with DMD2 merged (2
+prompts x 4 steps), the same latents through the base weights, and the base model's own 20-step
+CFG 7.5 trajectory (cond pass, the calibrated regime):
+
+| rows | values outside the window | tensors with any | tensors above 1e-4 |
+|---|---|---|---|
+| base, own CFG 7.5 trajectory | 4.4e-6 | 270 | 15 |
+| base, DMD2 trajectory latents | 4.6e-6 | 215 | 27 |
+| **DMD2 baked, DMD2 trajectory** | **1.4e-5** | 253 | **38** |
+
+DMD2 about triples the clipped fraction, but it stays at 1.4 in 100,000 values; the worst new tensors
+are `up_blocks.2.resnets.0.time_emb_proj` (0.16 %, 1.02x the window) and `up_blocks.2.resnets.2.conv2`
+(0.15 %, 1.16x). Interior tensors (attention scores, GEGLU halves) are not covered by the name map.
+
+Simulator [measured]: the same rows as 9c, fed as the plain template takes them (231 tokens, 77 real,
+mask; float inputs), one call per pack per row: 6421 to 6443 s at t = 499 (beside the Swap calls),
+5486 to 5524 s at t = 999 (afterwards, with another job starting on the box).
+References: diffusers fp32 base, and fp32 with all 788 DMD2 modules merged.
+
+| row | control pack vs fp32 base | DMD2-baked pack vs fp32 DMD2 | DMD2 effect gain | effect cosine |
+|---|---|---|---|---|
+| t = 999 | 47.1 dB | 40.1 dB | 0.971 | 0.982 |
+| t = 499 | 44.8 dB | **27.8 dB** | **0.988** | **0.990** |
+
+- **Baked, DMD2's effect survives quantization whole** (gain 0.99, cosine 0.99 at t = 499), against
+  0.65 / 0.90 for the Swap path on its own reduced delta, and 0.27 / 0.63 for Swap against the full LoRA.
+- But the DMD2-baked UNet carries an extra error of about 4 % of eps at t = 499 (27.8 dB against the
+  control's 44.8 dB) that the base weights on the same latent do not have. Clamping the 484 mapped
+  module outputs to their windows in fp32 reproduces part of it: 38.6 dB for DMD2 against 71.0 dB for
+  the base at t = 499 (52 against 84 dB at t = 999); no single tensor dominates (the worst alone,
+  `up_blocks.0.attentions.1` block 9 attn1 `to_out` and `add_embedding.linear_1`, cost 50 to 52 dB each).
+  The rest sits in tensors the name map does not cover [measured for the mapped part; the rest
+  inferred]. Weight ranges are not involved: `tplconv` recomputes per-channel weight scales from the
+  merged weights (docs/PIPELINE.md). This is the measurable candidate for "poor eye detail" on baked
+  DMD2; its image-level effect over 4 LCM steps is not measured.
+
+### 9e. Revised verdict
+
+Replacing §6 where the box measured it:
+
+1. **Sampler and schedule come first, on both paths** [measured, fp]. DMD2 is right only on LCM
+   (Nightmare's 4-step LCM list 999/759/499/259 is fine, 23 dB from the exact list). On any Euler list
+   it turns into a textured or washed render. Lightning 4-step needs the correct trailing list:
+   Nightmare's old Euler/Euler A/DPM++ SDE list (749/499/249/-1) gives a washed, grainy picture. The
+   fixed Nightmare branch matters for Lightning; DMD2 should be steered to LCM, never Euler.
+2. **Swap: the LoRA reaches the graph, but only part of DMD2 survives** [measured, simulator].
+   Per call, the shipped v2.1 graph keeps 65 to 80 % of the packed delta's effect (cosine 0.90 to
+   0.93). All of the loss is the 28 dead `time_emb_proj` / `conv_shortcut` windows. With the unfed 3x3
+   convs on top, a Swap export delivers 27 to 42 % of DMD2's full per-call effect (cosine 0.63 to
+   0.73). In emulated renders DMD2 stays a DMD2 picture with some ghosting; Lightning 4-step, with more
+   of its delta in `time_emb_proj`, goes soft and washed [measured, emulation].
+3. The phone A/B's near-null DMD2 effect (28.2 dB) is **not** reproduced by the graph: the same
+   graph path still changes the Euler-8 render strongly in emulation. Look at the phone run-time
+   inputs next [inferred].
+4. Strength 0.8 and the conv drop alone do not blur anything in full precision; strength 0.8 remains
+   a needless partial distillation [measured, fp].
+5. Baked DMD2 keeps its effect (gain 0.99) but adds about 4 % output error at t = 499 from activation
+   windows calibrated without distilled trajectories (part attributed, part inferred).
+
+Fixes these numbers support (none applied):
+- Swap template: give the 28 `.w` `time_emb_proj` / `conv_shortcut` targets real windows on `x @ la`,
+  `* S` and `@ lb` (encoding overrides as wide as the live targets', or calibration rows with a LoRA
+  that trains those layers), and offer `conv` with a Nightmare feeder. Both need a template rebuild
+  and a new export. The emulation (`box/scripts/emurow.py`) predicts the simulator's gain within 0.013,
+  so candidates can be screened on a GPU in seconds: giving the 28 targets the median live windows
+  (+-189 / +-0.26 / +-0.76, u16) lifts DMD2's gain to 1.000 / 0.974 and cosine to 1.000 / 0.995 at
+  t = 999 / 499 [measured, emulation only].
+- Nightmare: LCM preset for DMD2 (or refuse Euler with a speed LoRA named dmd); the trailing fix for
+  Lightning; a phone-side dump of `lora_S` and `la_0` for the 28.2 dB question.
+- Plain template: a few DMD2/LCM CFG-1 calibration rows would widen the windows that DMD2 clips; the
+  measurable target is the 27.8 dB at t = 499 against 44.8 dB for the control.
+
+### 9f. Cost
+
+Vast.ai, this job's share of the instance: 4.25 h x 0.2222 USD/h (GPU 0.20 + storage 0.022) =
+0.94 USD; transfer 7.13 GB down + 0.12 GB up x 0.0052 USD/GB = 0.04 USD; **about 0.98 USD**. From
+about 13:10 UTC another job shared the box, so the hourly share is an upper bound. Brought back
+to this PC: 6.7 MB.
+
 ## Files
 
 `npuforge-work/2026-12-01-speedlora/`: `dl/` (the seven LoRAs), `hdr/` (their headers),
 `base/base_sample.npz` (18 SDXL base tensors by range request), `out/energy_all.json`,
 `out/relchange.txt`, `scripts/` (`hdr.py`, `energy.py`, `relchange.py`, `basefetch.py`,
 `probe.cpp`: the native `LoraSet` harness, built in WSL as
-`c++ -O2 -std=c++17 -ffp-contract=off`).
+`c++ -O2 -std=c++17 -ffp-contract=off`). Box run (§9): `box/scripts/` (`ab.py` A/B, `metrics.py`,
+`gen_inputs.py` simulator rows and Nightmare-identical pack, `grdump.py` graphrec recording parser,
+`windows.py` LoRA-path encodings, `emul.py` / `emurow.py` LoRA-path emulation, `sim.sh` /
+`sim_plain.sh` simulator calls, `score_sim.py`, `gen_plain.py`, `plainclip.py`, `plainclamp.py`),
+`box/results/` (logs, metrics, `windows.json`, gzipped tensor-encoding dumps of the Swap v2.1
+LoRA-only and plain SDXL graphs), `box/ab1/` (metrics and JPEG strips).
