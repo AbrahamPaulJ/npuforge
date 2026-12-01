@@ -44,8 +44,6 @@ behavior).
 
 ## In progress elsewhere (other sessions; do not restart)
 
-- **SDXL UNet compile flash writes** on the S25 Ultra (phone tests). Being
-  measured; no result yet.
 - **Speed-LoRA rented-host run** (ablation, Swap LoRA path and baked DMD2 in the
   simulator), notes/2026-12-01-speed-loras.md §8.
 
@@ -55,8 +53,8 @@ int8 blocks at 1024, 61 min to compile one block): notes/2026-12-01-moss-qnn-blo
 
 ## Next step
 
-Read the SDXL flash-write result. If an SDXL UNet compile writes far more than
-its heap size (as the Anima 1024 compile did), fix the heap's dirty-page
+An SDXL UNet compile writes about 310 GB to flash (36.6 min; the whole
+conversion 328 GB, notes/2026-12-01-phone-tests-3.md). Fix the heap's dirty-page
 behaviour and add `write_bytes` to the conversion report before releasing.
 Otherwise release in the order in [ROADMAP.md](ROADMAP.md) §1: Nightmare with
 its few-step sampler fix, then npuforge (bump `versionName`, `assembleRelease`,

@@ -194,8 +194,11 @@ Flash writes are the open cost. A shell compile of an Anima DiT part at 1024 px
 with this allocator (not an app feature) turned I/O bound on its own heap files
 and had written 637 GB in 42 min when it was stopped
 ([notes/2026-12-01-phone-tests-2.md](../notes/2026-12-01-phone-tests-2.md)).
-Whether an SDXL UNet compile also writes far more than its heap's size is being
-measured; the conversion report does not record bytes written yet.
+An SDXL UNet compile does too: 309.7 GB written in 36.6 min in the app on the
+S25 Ultra (whole conversion 328 GB;
+[notes/2026-12-01-phone-tests-3.md](../notes/2026-12-01-phone-tests-3.md)),
+against a 12,640 MiB heap peak. The conversion report does not record bytes
+written yet.
 The current allocator handles three size ranges:
 
 - Requests below 8 KiB use 32 small-object size classes, starting at 16 bytes,

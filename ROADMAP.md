@@ -24,12 +24,13 @@ fp16-fix, and can build SD1.5 exports for older chips. Measured results are in
    (999/749/499/249; LCM gives 999/759/499/259 at 4 steps). Only after that
    Nightmare release exists: Nightmare drops an unknown `default_scheduler`.
 
-### 2. Measure the storage-backed allocator's flash writes (in progress)
+### 2. Cut the storage-backed allocator's flash writes (measured: 0.3 TB per SDXL conversion)
 
 A shell compile of one Anima DiT part at 1024 px wrote 637 GB in 42 min with
 this allocator before it was stopped (phone, 2026-12-01; docs/LIMITS.md §Device
-and resource limits). The SDXL UNet compile uses the same allocator, so its
-write volume is being measured on the S25 Ultra. Then: record
+and resource limits). The SDXL UNet compile wrote 309.7 GB in 36.6 min
+in the app (notes/2026-12-01-phone-tests-3.md). Next: try the compile with the
+ordinary allocator on a 12 GB phone; record
 `/proc/<pid>/io` `write_bytes` per stage in the conversion report, and if SDXL
 is also far above its heap size, change the heap's dirty-page behaviour (reuse
 freed slabs before growing, keep small-object pools in anonymous memory, back

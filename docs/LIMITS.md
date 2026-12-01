@@ -370,17 +370,27 @@ of adapter effect and broader adapter coverage remain outstanding.
   asked for about 1.3 GB; that run passed only because space had been freed
   first. The gates are those peaks plus margin, from one checkpoint. The SDXL
   VAE source download still checks only its own size plus 1 GB.
-- **Flash writes of the storage-backed allocator are not yet measured for
-  SDXL.** In a shell compile of one Anima DiT part at 1024 px (not an app
+- **An SDXL conversion writes about 0.3 TB to the phone's flash.** Measured on
+  the S25 Ultra in the app (WAI-REALISM-Illustrious v1.0, VAE already cached,
+  2026-12-01, [2026-12-01-phone-tests-3.md](../notes/2026-12-01-phone-tests-3.md)): the UNet
+  compile wrote 309.7 GB in 36.6 min (24 GB read, 5.59 GiB peak RSS, heap peak
+  12,640 MiB), the whole conversion 328 GB in 40 min 38 s; the compiler was
+  waiting on I/O in 43% of samples (0.55 cores on average). The likely cause,
+  read from the kernel settings, not observed directly: dirty pages are written
+  back after 2 s and a process is throttled past 100 MiB of them, so nearly
+  every page of the file-backed heap goes to flash, again on each rewrite.
+  This also explains the 35 to 37 min UNet compile against 437 s reported in
+  September. The September (pre-pooling) allocator still wrote 65.9 GB in its
+  first 9.3 min, so pooling is not the main cause. Not yet tried: the compile
+  with the ordinary allocator (RAM plus compressed swap) on a 12 GB phone.
+  Earlier, in a shell compile of one Anima DiT part at 1024 px (not an app
   feature; S25 Ultra, 2026-12-01,
   [notes/2026-12-01-phone-tests-2.md](../notes/2026-12-01-phone-tests-2.md)),
   the compiler with the same allocator became I/O bound on its own heap files
   (13.5 GiB heap peak, process in state D, 0.5 to 1 core busy) and had written
   637 GB (`/proc/<pid>/io` `write_bytes`) against 15.6 GB read when it was
   stopped by hand after 42 min, unfinished. That is flash wear, not only time.
-  The SDXL UNet compile uses the same allocator with a 14 GB budget; its write
-  volume is being measured. The conversion report does not record bytes
-  written yet.
+  The conversion report does not record bytes written yet.
 - **An in-app SDXL conversion took 60 min 28 s** on the S25 Ultra
   (WAI-REALISM-Illustrious v1.0, 2026-12-01): copy 16.0 s, CLIPs 18.9 s, SDXL
   VAE 21.4 min including the download, UNet weights 210.8 s, **UNet compile
