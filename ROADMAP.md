@@ -130,9 +130,12 @@ Illustrious-native inpaint source to take the difference from.
 
 ### Checkpoint calibration coverage
 
-The historical SD1.5 MistoonAnime failure points to a UNet activation-range
-mismatch, while the Pony SDXL case was resolved by replacing shared CLIPs.
-These are different failure mechanisms. Before adding a separate template:
+There is currently no measured SD1.5 checkpoint that the template's fixed
+activation ranges fail: the historical MistoonAnime noise came from a corrupt
+local file, and the genuine file scores like DreamShaper 8 in the HTP simulator
+(2026-12-01, docs/LIMITS.md §MistoonAnime). The Pony SDXL case was resolved by
+replacing shared CLIPs, and Raehoshi v11's broken plain SDXL export (#9, clean
+in fp16 diffusers) is the open case. Before adding a separate template:
 
 1. Compare checkpoint-owned components and fixed-tensor UNet outputs.
 2. Measure where the quantized graph first diverges from its floating reference.

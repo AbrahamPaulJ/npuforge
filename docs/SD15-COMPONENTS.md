@@ -73,9 +73,9 @@ recipes remove learned reference weights; each conversion supplies its own.
 ## Quality limits
 
 Own-component conversion prevents borrowing another model's trained weights.
-It does not repair bad source weights or prove the existing UNet activation
-ranges fit every anime model. The earlier MistoonAnime checkpoint contained
-non-finite VAE values and separately failed the UNet comparisons; it should now
+It does not repair bad source weights. The earlier MistoonAnime failure was a
+corrupt local file (non-finite VAE values and damaged UNet tensors from the
+same byte onward; [LIMITS.md](LIMITS.md) §MistoonAnime); such a file should
 report the invalid VAE instead of silently substituting another decoder.
 
 Kohya text-encoder LoRA (`lora_te_*`) is merged into the CLIP weights before

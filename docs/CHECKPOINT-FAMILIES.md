@@ -9,6 +9,14 @@ would cost.
 
 Measured 2026-09-14 on the host PC. Nothing here needed the phone.
 
+⚠ **Every MistoonAnime v3.0 number in this file is from a corrupt local copy**
+(found 2026-12-01): it differs from the public file from byte 312,053,358
+onward, which covers all UNet tensors. Its span ratio of 48 and its noise are
+artefacts of that damage; the genuine file's maximum span ratio is 1.22 and it
+converts as well as DreamShaper 8 ([LIMITS.md](LIMITS.md) §MistoonAnime). The
+photoreal and other anime measurements are unaffected, but the conclusions
+below that lean on MistoonAnime as the one outlier no longer stand.
+
 ## Summary
 
 | question | answer |
@@ -16,7 +24,7 @@ Measured 2026-09-14 on the host PC. Nothing here needed the phone.
 | Do photoreal checkpoints share a root? | Yes — base SD1.5 itself. CyberRealistic is a **7.7% median** perturbation of it and its weight spans never exceed **×1.22** |
 | Do anime checkpoints share a root? | Yes, but **not Pony** — Pony v6 is SDXL. The SD1.5 anime root is the leaked **NovelAI** model, via Anything V3 |
 | Are two templates enough? | **Unknown, and two samples cannot say.** But the population is a *continuum* between the two roots, not two clusters, so a 2-template design needs a fallback, not just a switch |
-| Is "anime" even the failing category? | ⚠ **Doubtful.** ReV Animated — anime-lineage, 2.5D — profiles like a photoreal model (max span ratio **1.27**). MistoonAnime's 48 may be one merge, not a family |
+| Is "anime" even the failing category? | **No.** ReV Animated (anime-lineage, 2.5D) profiles like a photoreal model (max span ratio **1.27**), and MistoonAnime's 48 was a corrupt file (genuine: 1.22) |
 | Cheapest way to find out | **0.9 MB of a checkpoint decides it** (`tools/span_probe.py`), and it can be read over HTTP ranges without downloading the file — a 50-checkpoint survey is an afternoon, request-bound |
 | Generic CLIP | **Stock SD1.5's** (CLIP ViT-L/14). Both checkpoints measured sit within **0.2–0.4%** of it |
 | Generic VAE | **`vae-ft-mse-840000-ema-pruned`**. CyberRealistic's baked VAE *is* it, to 0.021% |

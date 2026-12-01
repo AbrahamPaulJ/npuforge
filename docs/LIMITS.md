@@ -326,32 +326,31 @@ established. Earlier Vivo/Nubia failures and the latest fixes are detailed in
 
 ## Historical checkpoint-quality findings
 
-### MistoonAnime: SD1.5 UNet mismatch
+### MistoonAnime: a corrupt file, not an anime failure
 
-The historical MistoonAnime conversion exited successfully and loaded, but
-rendered saturated noise. Checkpoint weight spans relative to the DreamShaper 8
-template differed substantially:
+The historical MistoonAnime v3.0 conversion exited successfully and loaded, but
+rendered saturated noise, and its maximum weight-span ratio against the
+DreamShaper 8 template was 48 to 49 where photoreal checkpoints sit at 1.0 to
+1.12. That was read as a UNet activation-range mismatch in anime checkpoints.
 
-| Checkpoint                                     | Maximum weight-span ratio | Historical output |
-|------------------------------------------------|--------------------------:|-------------------|
-| DreamShaper 8                                  |                     1.000 | Recognizable      |
-| AbsoluteReality                                |                     1.020 | Recognizable      |
-| CyberRealistic                                 |                     1.117 | Recognizable      |
-| DreamShaper + rank-128 watercolour LoRA at 0.8 |                     1.061 | Recognizable      |
-| MistoonAnime                                   |                      49.4 | Noise             |
+**The local file was corrupt** (found 2026-12-01,
+`notes/2026-12-01-fp16-graph-ab.md`). It is 2,448,924,874 bytes and differs
+from two public Hugging Face copies (2,132,635,618 bytes, SHA-256
+`da52bf6d...`) from byte 312,053,358 onward: every UNet tensor, starting at
+the VAE tensor `decoder.up.3.block.0.conv1.weight` that held the 516
+non-finite values. PyTorch fp32 on the local file already predicts noise with a
+spread of 0.04 to 0.08 instead of about 1.0, so it was broken before any
+quantization. The genuine file has a maximum span ratio of 1.22 (photoreal
+range) and through the DreamShaper 8 template scores 40.1 dB mean UNet SNR in
+the QNN HTP simulator, no worse than DreamShaper 8 itself (39.2 dB).
 
-A component-swap experiment kept the faulty UNet noisy with its own CLIP/VAE
-(saturated-pixel fractions 0.358 vs 0.331), while a working UNet stayed clean
-with the substituted components (0.049 vs 0.029). This localized that failure
-to the UNet and supports an activation-range mismatch. Weight-span ratios alone
-are not a calibrated acceptance threshold or proof that all anime models fail.
-
-The source VAE separately contained 516 non-finite values in
-`decoder.up.3.block.0.conv1.weight`, with norm 2,858,648 versus 78.4 in ft-mse.
-Checkpoint-owned conversion cannot repair those source weights. Historical
-CLIP comparisons of only CyberRealistic and MistoonAnime showed median relative
-differences of 0.204% and 0.363% from stock SD1.5; those small differences did
-not justify substituting CLIPs for every family.
+So there is no measured SD1.5 checkpoint that the fixed activation ranges fail.
+The same A/B found that the template's 16-bit activations cost only 0.3 to
+0.6 dB on both checkpoints; its error is in the int8 weights (per-tensor
+linears about 1.8 dB, int8 3x3 convs about 4.6 to 7 dB;
+`notes/2026-12-01-fp16-graph-ab.md`). The historical MistoonAnime CLIP
+comparison (0.363% median relative difference from stock SD1.5) was made on
+the corrupt file and is not checked against the genuine one.
 
 See [CHECKPOINT-FAMILIES.md](CHECKPOINT-FAMILIES.md) for the full measurements.
 
