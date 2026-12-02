@@ -10,12 +10,11 @@ fp16-fix, and can build SD1.5 exports for older chips. Measured results are in
 
 ### 1. Release order
 
-1. **Nightmare Mobile first**, with the few-step sampler fix: its Euler, Euler A
-   and DPM++ SDE trailing timesteps are off by one step (no t = 999 at 4 to 8
-   steps), which hurts distilled speed LoRAs. The fix is in a Nightmare branch,
-   not released ([notes/2026-12-01-speed-loras.md](notes/2026-12-01-speed-loras.md) §3).
-2. **Then npuforge 1.0.13** (prepared on `sdxl-swap` 2 December, awaiting
-   approval; everything since 1.0.12): SDXL VAE
+1. **Done: Nightmare Mobile 1.6.362** (published 2026-12-02) with the few-step
+   sampler fix: its Euler, Euler A and DPM++ SDE trailing timesteps were off by
+   one step (no t = 999 at 4 to 8 steps), which hurt distilled speed LoRAs
+   ([notes/2026-12-01-speed-loras.md](notes/2026-12-01-speed-loras.md) §3).
+2. **Done: npuforge 1.0.13** (published 2026-12-02; everything since 1.0.12): SDXL VAE
    built on the phone (removes the grey dots and the v73 decode failure),
    *Build for* older chips with the integer VAE, SD1.5 extra sizes and the
    231-token patch, the pre-v69 chip refusal, folder export, LoRA default 1.0

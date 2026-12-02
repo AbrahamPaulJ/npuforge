@@ -7,15 +7,14 @@ Priorities: [ROADMAP.md](ROADMAP.md). Session history: `notes/`.
 
 ## State, 2 December 2026
 
-**v1.0.12 is the latest published release** (2026-10-08, with Nightmare Mobile
-1.6.109; APK signed `90:1E:78:F6...6A:C2:6B`). **1.0.13 (versionCode 14) is
-prepared on `sdxl-swap`, not published, tagged or pushed**: signed APK, release
-notes and issue-reply drafts sit outside the repository in
-`npuforge-release/` beside it, waiting for the owner's approval, after
-Nightmare 1.6.362 (published 2026-12-02 with the sampler fix). It also switches the DMD2 `config.json` to `lcm_trailing`.
-Pre-release checks left to the owner: one in-app SDXL conversion with the
-current code (the Storage I/O lines), and whether to merge `sdxl-swap` into
-`main` before tagging. Branch `sdxl-swap` carries everything since 1.0.12: the SDXL VAE
+**v1.0.13 is the latest published release** (2026-12-02, versionCode 14, APK
+built from f79864c, signed `90:1E:78:F6...6A:C2:6B`; tag on 3ea2b43, docs only
+after the build). `main` was fast-forwarded to `sdxl-swap`. It needs Nightmare
+1.6.362 (published 2026-12-02 with the sampler fix) for the DMD2
+`lcm_trailing` default. Replies with the release link were posted on issues
+#9 to #12, which stay open until the reporters answer. 1.0.13 is installed on
+the S25 over 1.0.12. Not done before the release: an in-app SDXL conversion with
+the shipped code (the Storage I/O lines). 1.0.13 carries everything since 1.0.12: the SDXL VAE
 built on the phone from fp16-fix (fixes the v73 decode failure and the grey
 dots), *Build for* older chips (SD1.5: v75, v73, v73 2 MB, v69, the x86
 compiler under box64 with downloaded tools), the integer SD1.5 VAE for chips
@@ -69,8 +68,8 @@ then stopped by the shell guard or vanished at about 460 s;
 written per tool in the conversion report. Not yet done: one in-app SDXL
 conversion with the installed preview to read those "Storage I/O" lines
 (ROADMAP §2).
-Otherwise release in the order in [ROADMAP.md](ROADMAP.md) §1: Nightmare
-1.6.362 (published 2026-12-02, carries the few-step sampler fix), then npuforge 1.0.13 (prepared).
+Released in the order in [ROADMAP.md](ROADMAP.md) §1: Nightmare
+1.6.362 (published 2026-12-02, carries the few-step sampler fix), then npuforge 1.0.13 (published 2026-12-02).
 
 ## Untested
 
