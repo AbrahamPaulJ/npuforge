@@ -250,7 +250,7 @@ count, Hyper-SD, Turbo), also gives the export a `config.json` with
 Mobile and Local Dream read: LCM Trailing (`lcm_trailing`), 8 steps, CFG 1
 for DMD2; LCM, 8 steps, CFG 1 for LCM-LoRA; DPM++ 2M at the named step count,
 CFG 1 for Lightning, Hyper-SD and Turbo (Hyper-SD's CFG variant: CFG 5).
-`lcm_trailing` exists from Nightmare Mobile 1.6.360; an older Nightmare drops
+`lcm_trailing` exists from Nightmare Mobile 1.6.362; an older Nightmare drops
 an unknown `default_scheduler` and opens the export at its own default sampler
 (steps and CFG still apply). Without `config.json` Nightmare opens an export at
 DPM++ 2M, 20 steps, CFG 7.5, which gives a baked speed LoRA no speed-up
@@ -282,7 +282,7 @@ export.** Findings from the host, a rented GPU and the x86 HTP simulator
   LCM list (999/759/499/259 at 4 steps) is close to DMD2's own
   (999/749/499/249; 23.2 dB); LCM Trailing runs DMD2's own list. Lightning
   4-step needs the correct trailing list; Nightmare's Euler, Euler A and DPM++
-  SDE were one step off (no t = 999) up to 1.6.359 and are fixed in 1.6.360.
+  SDE were one step off (no t = 999) up to 1.6.359 and are fixed in 1.6.362.
   DPM++ 2M's list was already right, so the Lightning, Hyper-SD and Turbo
   defaults name it.
 - **Speed comes only from fewer UNet calls**: 4 to 8 steps at CFG 1.0

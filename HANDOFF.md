@@ -12,7 +12,7 @@ Priorities: [ROADMAP.md](ROADMAP.md). Session history: `notes/`.
 prepared on `sdxl-swap`, not published, tagged or pushed**: signed APK, release
 notes and issue-reply drafts sit outside the repository in
 `npuforge-release/` beside it, waiting for the owner's approval, after
-Nightmare 1.6.360. It also switches the DMD2 `config.json` to `lcm_trailing`.
+Nightmare 1.6.362 (published 2026-12-02 with the sampler fix). It also switches the DMD2 `config.json` to `lcm_trailing`.
 Pre-release checks left to the owner: one in-app SDXL conversion with the
 current code (the Storage I/O lines), and whether to merge `sdxl-swap` into
 `main` before tagging. Branch `sdxl-swap` carries everything since 1.0.12: the SDXL VAE
@@ -70,7 +70,7 @@ written per tool in the conversion report. Not yet done: one in-app SDXL
 conversion with the installed preview to read those "Storage I/O" lines
 (ROADMAP §2).
 Otherwise release in the order in [ROADMAP.md](ROADMAP.md) §1: Nightmare
-1.6.360 with its few-step sampler fix, then npuforge 1.0.13 (prepared).
+1.6.362 (published 2026-12-02, carries the few-step sampler fix), then npuforge 1.0.13 (prepared).
 
 ## Untested
 
@@ -80,7 +80,7 @@ Otherwise release in the order in [ROADMAP.md](ROADMAP.md) §1: Nightmare
 - Folder export through MediaStore on a phone; text-encoder LoRA on a phone.
 - img2img or inpaint with the phone-built SDXL VAE encoder.
 - Baked speed LoRAs rendered with the new `config.json` defaults
-  (DMD2 `lcm_trailing` needs Nightmare 1.6.360).
+  (DMD2 `lcm_trailing` needs Nightmare 1.6.362, the first published build with it).
 
 ## Do not redo
 

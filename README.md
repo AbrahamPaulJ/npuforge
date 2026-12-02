@@ -145,7 +145,7 @@ Output models work only with:
 Import the exported ZIP through either app's custom-model workflow. SD1.5
 exports, including inpainting models, need Nightmare Mobile **1.6.033 or later**
 (float32 VAE). An export with a baked DMD2 LoRA opens at the LCM Trailing (DMD2)
-sampler in Nightmare Mobile **1.6.360 or later**; older versions ignore that
+sampler in Nightmare Mobile **1.6.362 or later**; older versions ignore that
 default ([Speed LoRAs](#speed-loras)).
 Inpainting in Fancy-Ai is untested. Device and QNN runtime compatibility still
 apply.
@@ -262,9 +262,9 @@ against 40 calls at 20 steps and CFG 7.5.
   | Hyper-SD N-step CFG | DPM++ 2M | N (12 if unnamed) | 5 |
   | Turbo | DPM++ 2M | 8 | 1 |
 
-- **These defaults need Nightmare Mobile 1.6.360 or later.** LCM Trailing is new
+- **These defaults need Nightmare Mobile 1.6.362 or later.** LCM Trailing is new
   there; an older Nightmare ignores an unknown sampler and opens a DMD2 export
-  at its own default, so pick LCM by hand. Do not use Euler with DMD2. 1.6.360
+  at its own default, so pick LCM by hand. Do not use Euler with DMD2. 1.6.362
   also fixes the Euler, Euler A and DPM++ SDE timesteps that made Lightning
   grainy at 4 to 8 steps.
 - These are host, GPU and simulator results on SDXL base; a baked export with
