@@ -136,6 +136,7 @@
     <string name="prediction_epsilon">Эпсилон</string>
     <string name="prediction_v">V-предсказание</string>
     <string name="prediction_detected_note">Определено по метаданным контрольной точки. Изменяйте только при ошибочных метаданных.</string>
+    <string name="prediction_marker_note">Определено по метке v_pred в контрольной точке. Изменяйте только при ошибочной метке.</string>
     <string name="prediction_unknown_note">В метаданных контрольной точки тип не указан. Эпсилон сохраняет прежнее поведение; выбирайте V-предсказание только для моделей, которым оно требуется.</string>
     <string name="download_source_title">Источник загрузки</string>
     <string name="download_source_note">Откуда загружаются SDXL VAE и разница inpainting. Выберите hf-mirror.com, если Hugging Face у вас медленный или заблокирован. При сбое загрузки также пробуется другой источник.</string>

@@ -339,13 +339,25 @@ def read_header(path):
         return json.loads(f.read(n).decode("utf-8"))
 
 
-def prediction_from_metadata(header):
-    v = ((header.get("__metadata__") or {}).get("modelspec.prediction_type") or "").strip().lower().replace("-", "_")
-    if v in ("epsilon", "epsilon_prediction"):
-        return "eps"
-    if v in ("v", "v_prediction"):
-        return "v"
-    return None
+def detect_prediction(header):
+    """What a checkpoint says about its prediction type: ("eps" or "v", where it says so), or
+    (None, None) when it says nothing. Same order as the app (CheckpointInfo.PredictionType.detect):
+    `modelspec.prediction_type` (ModelSpec; kohya's sd-scripts), `modelspec.predict_key` (what
+    ComfyUI's checkpoint save writes instead), then a tensor named `v_pred`: the empty tensor
+    ComfyUI writes for a v-prediction model and its SDXL loader reads as the only sign.
+
+    ⚠ NoobAI-XL V-Pred 1.0 has the tensor and neither field, so with the first field alone it
+    converted as epsilon unless --prediction v was given."""
+    meta = header.get("__metadata__") or {}
+    for field in ("modelspec.prediction_type", "modelspec.predict_key"):
+        v = str(meta.get(field) or "").strip().lower().replace("-", "_")
+        if v in ("epsilon", "epsilon_prediction"):
+            return "eps", "checkpoint metadata"
+        if v in ("v", "v_prediction"):
+            return "v", "checkpoint metadata"
+    if isinstance(header.get("v_pred"), dict):
+        return "v", "the checkpoint's v_pred tensor"
+    return None, None
 
 
 def detect_family(header):
@@ -700,11 +712,11 @@ def plan(args, kit, header):
         raise Failure("The checkpoint is %s, not %s." % (family, expected))
     # Checked as the family it is (CheckpointInfo.validate with the expected model).
     validate(kit, header, MODELS[expected], clip_dir)
-    prediction = args.prediction if args.prediction in ("eps", "v") else (prediction_from_metadata(header) or "eps")
+    detected, where = detect_prediction(header)
+    prediction = args.prediction if args.prediction in ("eps", "v") else (detected or "eps")
     return dict(model=model, inpaint_diff=inpaint_diff, swap_kept=swap_kept, swap_drop=swap_drop,
                 swap_inpaint=swap_inpaint, clip_skip=clip_skip, clip_dir=clip_dir, prediction=prediction,
-                prediction_source="explicit" if args.prediction in ("eps", "v") else
-                ("checkpoint metadata" if prediction_from_metadata(header) else "default"))
+                prediction_source="explicit" if args.prediction in ("eps", "v") else (where or "default"))
 
 
 def sdxl_vae(job, kit, cache, target):
@@ -970,7 +982,8 @@ def main(argv=None):
     c.add_argument("--lora", action="append", metavar="FILE[:STRENGTH]", help="bake a LoRA in (repeatable; not for Swap)")
     c.add_argument("--clip-skip", type=int, choices=[1, 2], default=2, help="SD1.5 text encoder clip skip (default 2)")
     c.add_argument("--prediction", choices=["auto", "eps", "v"], default="auto",
-                   help="prediction type; auto reads modelspec.prediction_type, else epsilon")
+                   help="prediction type; auto reads the checkpoint (modelspec.prediction_type, "
+                        "modelspec.predict_key, then a v_pred tensor), else epsilon")
     c.add_argument("--name", help="export name (default: the checkpoint's file name); the target id is appended")
     c.add_argument("--out", default=".", help="output directory for the zip(s)")
     c.add_argument("--kit", default=default_kit, help="PC kit directory (default: $NPUFORGE_PC_KIT or this script's directory)")

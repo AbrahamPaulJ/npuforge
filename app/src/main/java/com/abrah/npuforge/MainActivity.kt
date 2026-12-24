@@ -758,8 +758,11 @@ private fun ConvertScreen() {
                             }
                             Text(
                                 stringResource(
-                                    if (report?.predictionType == null) R.string.prediction_unknown_note
-                                    else R.string.prediction_detected_note,
+                                    when (report?.predictionSource) {
+                                        CheckpointInfo.PredictionSource.METADATA -> R.string.prediction_detected_note
+                                        CheckpointInfo.PredictionSource.V_PRED_KEY -> R.string.prediction_marker_note
+                                        null -> R.string.prediction_unknown_note
+                                    },
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -151,7 +151,9 @@ Tested on a PC and by unit tests; what a phone has not run yet is said in each l
 - **Clip skip 1 or 2:** choose how SD1.5 text encoders are built. 2 is the
   default and matches earlier exports; 1 uses the full text encoder.
 - **V-prediction compatibility:** the app reads standard
-  `modelspec.prediction_type` checkpoint metadata and lets the user override it.
+  `modelspec.prediction_type` checkpoint metadata, ComfyUI's
+  `modelspec.predict_key` and the `v_pred` marker tensor (NoobAI-XL V-Pred),
+  and lets the user override it.
   V-prediction exports include the `V_PRED` marker understood by compatible
   LocalDream-based runtimes, including Nightmare Mobile 1.6.075 and later.
 - **Low-RAM phones:** below 10 GB of RAM, the SD1.5 compile keeps its working
@@ -230,8 +232,9 @@ pipeline**. [Results, methodology and remaining measurements](docs/RESULTS.md).
 1. Install an APK built with the required runtime and generated assets.
 2. Select a complete SD1.5 or SDXL `.safetensors` checkpoint, through the system
    picker or a file manager such as MiXplorer.
-3. Confirm the prediction type. Checkpoint metadata selects it when available;
-   epsilon remains the fallback for older files.
+3. Confirm the prediction type. The checkpoint's metadata or its `v_pred`
+   marker selects it when available; epsilon remains the fallback for older
+   files.
 4. For SD1.5, choose *Text-to-image* or *Inpainting*, a clip skip and,
    optionally, the extra sizes.
 5. Optionally add LoRAs and set their strengths (1.0 by default).

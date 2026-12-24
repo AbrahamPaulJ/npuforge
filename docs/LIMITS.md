@@ -104,10 +104,12 @@ decoder is slower: 1.6 to 2.5 s per 1024 px decode against 1.2 to 1.3 s.
 
 Prediction type is a checkpoint/runtime contract, not a QAIRT version or graph
 conversion option. NPuForge reads `modelspec.prediction_type` when it is `v` or
-`epsilon`, and also accepts the common `v_prediction` spelling. The conversion
-screen always exposes an override because this optional metadata is absent or
-wrong in some community checkpoints. Missing or unrecognised metadata defaults
-to epsilon, preserving exports made before 1.0.8.
+`epsilon` (also the common `v_prediction` spelling), then ComfyUI's
+`modelspec.predict_key`, then the empty `v_pred` tensor that ComfyUI writes
+into a v-prediction checkpoint and that NoobAI-XL V-Pred carries as its only
+sign. The conversion screen always exposes an override because these optional
+signs are absent or wrong in some community checkpoints. A checkpoint that says
+nothing defaults to epsilon, preserving exports made before 1.0.8.
 
 A v-prediction export contains an empty root entry named `V_PRED`. Compatible
 LocalDream-based runtimes use it to launch with `--use_v_pred`; epsilon exports

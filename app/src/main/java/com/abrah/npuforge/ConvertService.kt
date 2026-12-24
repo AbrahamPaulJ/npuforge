@@ -540,8 +540,11 @@ class ConvertService : Service() {
                     diagnostic.record(
                         "Prediction type=$predictionType " +
                             if (requestedPredictionType != null) "(explicit)"
-                            else if (checkpointReport.predictionType != null) "(checkpoint metadata)"
-                            else "(default; metadata absent or unrecognised)",
+                            else when (checkpointReport.predictionSource) {
+                                CheckpointInfo.PredictionSource.METADATA -> "(checkpoint metadata)"
+                                CheckpointInfo.PredictionSource.V_PRED_KEY -> "(the checkpoint's v_pred tensor)"
+                                null -> "(default; the checkpoint does not say)"
+                            },
                     )
 
                     val bakedLoras = mutableListOf<SpeedLora.Baked>()
