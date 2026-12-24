@@ -181,6 +181,7 @@
     <string name="oldchip_imported">Инструменты для старых чипов установлены.</string>
     <string name="chip_unsupported">Чип этого телефона (%1$s) не может конвертировать модели: нужен NPU Snapdragon 8 Gen 1 или новее. Модели для других телефонов можно конвертировать на ПК.</string>
     <string name="sdxl_no_fp16">Для SDXL нужен NPU с поддержкой fp16, а у чипа этого телефона (%1$s) её нет. Он может конвертировать модели SD1.5.</string>
+    <string name="sdxl_chip_too_old">Для SDXL нужен Snapdragon 8 Gen 3 или новее. Чип этого телефона (%1$s) может конвертировать модели SD1.5.</string>
     <string name="import_no_room">Для копирования этого файла нужно %1$d МБ свободного места, а свободно %2$d МБ. Освободите место и запустите конвертацию снова.</string>
     <string name="sdxl_pc_kit_hint">SDXL быстрее конвертируется на ПК с помощью набора npuforge PC kit и без интенсивной записи в память этого телефона.</string>
     <string name="export_as_label">Экспорт как</string>

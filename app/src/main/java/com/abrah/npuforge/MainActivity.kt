@@ -232,12 +232,14 @@ internal fun convertDisabledReason(
     convertible: Boolean?,
     chipRefused: Boolean,
     sdxlRefused: Boolean,
+    sdxlChipTooOld: Boolean = false,
 ): String? = when {
     nameError != null -> "model name"
     convertible == null -> "checkpoint not inspected yet"
     !convertible -> "checkpoint not convertible"
     chipRefused -> "chip refused"
     sdxlRefused -> "SDXL refused: no fp16"
+    sdxlChipTooOld -> "SDXL refused: chip older than v${OldChip.SDXL_MIN_ARCH}"
     else -> null
 }
 
@@ -339,6 +341,9 @@ private fun ConvertScreen() {
     // Convert stays disabled, so the VAE download prompt is never reached.
     val sdxlRefusal = report?.model?.isSdxl == true && buildTarget == null &&
         !OldChip.phoneTakesSdxl(Build.SOC_MODEL)
+    // SDXL on a chip older than it converts for (the 8 Gen 1 family, OldChip.sdxlNeedsNewerChip):
+    // said up front too, so neither the VAE prompt nor the checkpoint copy is reached.
+    val sdxlChipTooOld = report?.model?.isSdxl == true && OldChip.sdxlNeedsNewerChip(Build.SOC_MODEL)
     // Export as a zip (default) or as a folder of the same files (Converter.ExportFormat). Kept
     // across checkpoints.
     var exportFormatId by rememberSaveable { mutableStateOf(Converter.ExportFormat.ZIP.id) }
@@ -708,6 +713,13 @@ private fun ConvertScreen() {
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+                if (sdxlChipTooOld) {
+                    Text(
+                        stringResource(R.string.sdxl_chip_too_old, Build.SOC_MODEL),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
 
                 Button(
                     onClick = { picker.launch("*/*") },
@@ -1046,12 +1058,13 @@ private fun ConvertScreen() {
                     }
 
                     val disabledReason = convertDisabledReason(
-                        nameError, report?.convertible, chipRefusal != null, sdxlRefusal,
+                        nameError, report?.convertible, chipRefusal != null, sdxlRefusal, sdxlChipTooOld,
                     )
                     LaunchedEffect(disabledReason) {
                         Log.i(TAG, disabledReason?.let { "Convert disabled: $it" } ?: "Convert enabled")
                     }
-                    val canConvert = report?.convertible == true && chipRefusal == null && !sdxlRefusal
+                    val canConvert = report?.convertible == true && chipRefusal == null && !sdxlRefusal &&
+                        !sdxlChipTooOld
                     if (CheckpointInfo.suggestsPcKit(report?.model, canConvert)) {
                         Text(
                             stringResource(R.string.sdxl_pc_kit_hint),

@@ -178,9 +178,25 @@ object OldChip {
      * there too, for its float32 inputs and outputs. Only SDXL Swap with an integer VAE could work,
      * and the import keeps two files without reading their tensor types, so the app cannot tell an
      * integer VAE from an FP16 one. Unknown SoCs stay allowed, as in [unsupportedChip]. The 8 Gen 1
-     * refusal is a separate check.
+     * refusal is a separate check ([sdxlNeedsNewerChip]).
      */
     fun phoneTakesSdxl(socModel: String): Boolean = hasFp16(socModel)
+
+    /** The oldest HTP arch SDXL converts for, on the phone itself and as a [Target] ([allowsSdxl]). */
+    const val SDXL_MIN_ARCH = 73
+
+    /**
+     * Whether the phone with this `Build.SOC_MODEL` is KNOWN to be too old for SDXL: an HTP arch
+     * ([archOf]) below [SDXL_MIN_ARCH], which is the 8 Gen 1 family (SM8450, SM8475: v69; the SDXL
+     * graphs and VAE contexts target v75). A chip this build does not know stays allowed, as in
+     * [unsupportedChip]. Normalized like it.
+     *
+     * ⚠ Asked by the UI when the checkpoint is picked and by [ConvertService] before the copy.
+     * Until 2026-12-24 only the service refused, after it had copied the whole checkpoint (6.5 GB)
+     * and after the form had offered to prepare the SDXL VAE, and in English in every language.
+     */
+    fun sdxlNeedsNewerChip(socModel: String): Boolean =
+        (archOf(socModel.trim().uppercase()) ?: return false) < SDXL_MIN_ARCH
 
     /**
      * Whether an SD1.5 export uses the integer VAE templates (`components_sd15/vae_encoder_int`,
@@ -205,7 +221,7 @@ object OldChip {
      * after 27 min at 6.6 GB resident plus ~2.9 GB swap on a 12 GB S25 Ultra, which then hung
      * (2026-12-01, notes/2026-12-01-oldchip-e2e.md). Keep it false unless a phone finishes one.
      */
-    fun allowsSdxl(target: Target): Boolean = SDXL_MEASURED && target.arch >= 73 && target.fp16
+    fun allowsSdxl(target: Target): Boolean = SDXL_MEASURED && target.arch >= SDXL_MIN_ARCH && target.fp16
     private const val SDXL_MEASURED = false
 
     /**

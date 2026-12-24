@@ -304,6 +304,10 @@ class ConvertService : Service() {
                             if (!OldChip.phoneTakesSdxl(Build.SOC_MODEL)) {
                                 throw Converter.Failure(getString(R.string.sdxl_no_fp16, Build.SOC_MODEL))
                             }
+                            // And no SDXL conversion would use it on an 8 Gen 1 (OldChip.sdxlNeedsNewerChip).
+                            if (OldChip.sdxlNeedsNewerChip(Build.SOC_MODEL)) {
+                                throw Converter.Failure(getString(R.string.sdxl_chip_too_old, Build.SOC_MODEL))
+                            }
                             val diagnostic = ConversionReport(this@ConvertService, "SDXL VAE")
                             report = diagnostic
                             SdxlVae.ensure(
@@ -473,6 +477,11 @@ class ConvertService : Service() {
                     if (model.isSdxl && targetId == null && !OldChip.phoneTakesSdxl(Build.SOC_MODEL)) {
                         throw Converter.Failure(getString(R.string.sdxl_no_fp16, Build.SOC_MODEL))
                     }
+                    // And for SDXL on an 8 Gen 1: its graphs and VAE contexts target v75, the chip is
+                    // v69 (OldChip.sdxlNeedsNewerChip). This stood after the copy, in English.
+                    if (model.isSdxl && OldChip.sdxlNeedsNewerChip(Build.SOC_MODEL)) {
+                        throw Converter.Failure(getString(R.string.sdxl_chip_too_old, Build.SOC_MODEL))
+                    }
                     work.deleteRecursively()
                     work.mkdirs()
                     diagnostic.record("Conversion workspace: ${work.absolutePath}")
@@ -492,12 +501,6 @@ class ConvertService : Service() {
 
                     step++
                     post(getString(R.string.stage_validate))
-                    if (model.isSdxl && Converter.socTier() == "8gen1") {
-                        // The SDXL graphs and VAE contexts target v75; 8 Gen 1 is v69.
-                        throw Converter.Failure(
-                            "SDXL needs Snapdragon 8 Gen 3 or newer. This phone (8 Gen 1) can convert SD1.5 models.",
-                        )
-                    }
                     if (targetId != null) {
                         val offered = OldChip.offered(this@ConvertService)
                         when {

@@ -563,7 +563,11 @@ of adapter effect and broader adapter coverage remain outstanding.
   and the compiler then exited at once (field report, 27 September). 1.0.5
   restores them. Field result, 28 September: an 8 GB SM8450 converted SD1.5
   models and inpainted in Nightmare Mobile with the test build. SDXL is refused
-  on these chips. Snapdragon 888 (v68) stays unsupported.
+  on these chips (`OldChip.sdxlNeedsNewerChip`): since 2026-12-24 when the
+  checkpoint is picked, with Convert disabled, in the app's three languages.
+  Before that the form offered to prepare the SDXL VAE, the service copied the
+  whole checkpoint and only then refused, in English. Snapdragon 888 (v68)
+  stays unsupported.
 - **Chips known to be older than v69 are refused before a conversion starts**
   (`OldChip.unsupportedChip`): the v68 and v66 parts in QAIRT's device table
   (SM8350 / 888, SM8325, SM7325 / 778G, SM7350 / 780G, SM7315, SM8250 / 865

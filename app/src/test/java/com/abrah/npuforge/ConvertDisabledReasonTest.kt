@@ -7,7 +7,8 @@ import org.junit.Test
 /**
  * [convertDisabledReason]: the reason the log gives for a disabled Convert button, the same test
  * as the button's `enabled` (a name error, no inspected checkpoint, a checkpoint that cannot be
- * converted, a refused chip, SDXL on a chip without fp16), checked in that order.
+ * converted, a refused chip, SDXL on a chip without fp16, SDXL on a chip older than it converts
+ * for), checked in that order.
  */
 class ConvertDisabledReasonTest {
 
@@ -30,6 +31,12 @@ class ConvertDisabledReasonTest {
         assertEquals("checkpoint not convertible", convertDisabledReason(null, false, false, false))
         assertEquals("chip refused", convertDisabledReason(null, true, true, false))
         assertEquals("SDXL refused: no fp16", convertDisabledReason(null, true, false, true))
+        // SDXL on an 8 Gen 1 (OldChip.sdxlNeedsNewerChip): Convert was enabled there, and the
+        // service refused after the checkpoint copy.
+        assertEquals(
+            "SDXL refused: chip older than v73",
+            convertDisabledReason(null, true, false, false, sdxlChipTooOld = true),
+        )
     }
 
     @Test
@@ -37,5 +44,8 @@ class ConvertDisabledReasonTest {
         assertEquals("model name", convertDisabledReason(NAME_ERROR, null, true, true))
         assertEquals("checkpoint not inspected yet", convertDisabledReason(null, null, true, true))
         assertEquals("chip refused", convertDisabledReason(null, true, true, true))
+        assertEquals("chip refused", convertDisabledReason(null, true, true, false, sdxlChipTooOld = true))
+        assertEquals("SDXL refused: no fp16", convertDisabledReason(null, true, false, true, sdxlChipTooOld = true))
+        assertEquals("checkpoint not convertible", convertDisabledReason(null, false, false, false, sdxlChipTooOld = true))
     }
 }
