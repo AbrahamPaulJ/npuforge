@@ -164,8 +164,8 @@ Converting an ordinary 4-channel checkpoint into an inpainting model
 ### SD1.5 extra sizes and 231-token prompts
 
 **Status: compiled and measured on a phone; the two sizes render in Nightmare
-Mobile 1.6.359 or newer, and 231-token prompts in Nightmare Mobile 1.6.364 or
-newer.** Sizes: S25 Ultra (v79), npuforge 1.0.12-preview built from
+Mobile (measured in 1.6.359), and 231-token prompts in Nightmare Mobile 1.6.364
+or newer.** Sizes: S25 Ultra (v79), npuforge 1.0.12-preview built from
 `0169258`, DreamShaper 8, Nightmare Mobile 1.6.359, 2026-12-01
 ([notes/2026-12-01-phone-tests-2.md](../notes/2026-12-01-phone-tests-2.md)).
 231-token prompts: S25 Ultra (v79), an npuforge 1.0.13 export, Nightmare
