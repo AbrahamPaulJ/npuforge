@@ -54,8 +54,8 @@ TARGETS = [
     Target("v73", 73, 43, 8, chips="SM8550 (8 Gen 2)"),
     Target("v73_2mb", 73, 68, 2, fp16=False, chips="SM8635 (8s Gen 3)", note="integer SD1.5 VAE; no SDXL"),
     Target("v73_nofp16", 73, 85, 8, fp16=False, chips="SM8735 (8s Gen 4)",
-           note="integer SD1.5 VAE; no SDXL; 8 MB VTCM as read on a real SM8735 by Nightmare Mobile's "
-                "device probe (DeviceProbe.kt)"),
+           note="integer SD1.5 VAE; no SDXL; 8 MB VTCM from Nightmare Mobile's chip table and a "
+                "tester's SM8735 report; no --device_info reading on record"),
     Target("v69", 69, 36, 8, chips="SM8450 / SM8475 (8 Gen 1 / 8+ Gen 1)", note="SD1.5 only"),
     # v68 has no fp16 HTP ops: the fp16 VAE failed to prepare (QNN_Convert, GroupNorm), 2026-12-01.
     Target("v68", 68, 30, 8, fp16=False, chips="SM8350 (888)",

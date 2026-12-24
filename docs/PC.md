@@ -35,7 +35,7 @@ multi-target run converts the weights once and repeats only the compile.
 | `v75` | v75 | 57 | 8 MB | yes | 8 Gen 3 (SM8650) |
 | `v73` | v73 | 43 | 8 MB | yes | 8 Gen 2 (SM8550) |
 | `v73_2mb` | v73 | 68 | 2 MB | no | 8s Gen 3 (SM8635): integer SD1.5 VAE |
-| `v73_nofp16` | v73 | 85 | 8 MB | no | 8s Gen 4 (SM8735): integer SD1.5 VAE. The 8 MB is as read on a real SM8735 by Nightmare Mobile's device probe (`DeviceProbe.kt`) |
+| `v73_nofp16` | v73 | 85 | 8 MB | no | 8s Gen 4 (SM8735): integer SD1.5 VAE. The 8 MB is Nightmare Mobile's chip table (`DeviceProbe.kt`) and a tester's SM8735 report, which does not say whether it was measured or taken from that table; no `--device_info` reading of an SM8735 is on record |
 | `v69` | v69 | 36 | 8 MB | yes | 8 Gen 1 / 8+ Gen 1 |
 | `v68` | v68 | 30 | 8 MB | no | 888; experimental, unsupported by the app: integer SD1.5 VAE |
 

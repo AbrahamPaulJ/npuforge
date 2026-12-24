@@ -141,9 +141,11 @@ same (`0060f5a0...`).
 - **No PC export has been loaded on a phone.** Compile success and the
   reported arch/SoC are host facts; loading and rendering on each target chip
   (especially v73_2mb, v73_nofp16, v69, v68 and SDXL v75) is unmeasured.
-- The `v73_nofp16` VTCM size: 8 MB, as read on a real SM8735 by Nightmare
-  Mobile's device probe (`DeviceProbe.kt`; recorded 2026-12-24, it was an
-  assumption when this note was written).
+- The `v73_nofp16` VTCM size: 8 MB, still not measured by us. Nightmare
+  Mobile's chip table (`DeviceProbe.kt`) says 8 MB, and so does a tester's
+  SM8735 report (Nightmare Mobile GitHub #168), but the report does not say
+  whether that figure was measured or came from the table. No `--device_info`
+  reading of an SM8735 is on record (checked 2026-12-24).
 - SD1.5 512x768 resolution assets appeared in the working tree during this
   session (another session's work, `assets/template/res/`); the kit was built
   from a snapshot without them, and the CLI does not offer other resolutions.
