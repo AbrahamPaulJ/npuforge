@@ -65,17 +65,25 @@ at 1024 plus 0.9 to 1.2 GB of attention scratch per block, and one 1024 block
 took 61 minutes to compile. Stopped on 2026-12-01 before phone timing: no
 port; MOSS stays on ggml-hexagon.
 
-### 5. Anima: 1024 px is a PC job
+### 5. Anima: not a phone conversion, and QNN does not beat ggml on the S25
 
 An FP16 Anima template works on the host (velocity SNR 51 to 52 dB on the
 simulator; [notes/2026-12-01-anima-template.md](notes/2026-12-01-anima-template.md)).
-On the phone (shell, 2026-12-01) one DiT part compiles at 512 px in 691 s, but
-Nightmare runs Anima only at 1024 px, and the 1024 part did not finish: the
-storage-backed heap made the compile I/O bound (637 GB written in 42 min). So
-1024 px Anima is not compilable on the phone as things stand; the route is a PC
-(the `pc/` kit's x86 generator; host compile of a 1024 part 12 to 15 min at 21
-to 23 GB). Still open: the HTP last-step loss (37 dB against 46 dB emulated),
-the `tplconv` key-prefix patch with a test, FP8 checkpoints, Anima LoRA keys.
+Phone conversion is out at every size Nightmare would use, for the same reason
+as SDXL: the storage-backed heap rewrites its files. 1024 px: 637 GB written in
+42 min, not finished. 512x768: 90.6 GB written by 320 s, about 0.3 TB per DiT
+part (projected), so the user skipped 512x768 on 2026-12-02
+([notes/2026-12-01-anima-512x768.md](notes/2026-12-01-anima-512x768.md); its
+v79 Turbo v1.1 contexts are in the private HF repo, never rendered on a phone).
+Speed on the S25 at 1024, Euler 10 steps (2026-12-02,
+[notes/2026-12-02-animaforge-in-nightmare.md](notes/2026-12-02-animaforge-in-nightmare.md)):
+Nightmare's ggml engine 3.6 to 3.9 s/step (43 to 48 s a render), an AnimaForge
+QAIRT 2.50 FP16 v75 pack 4.6 to 4.9 s/step (61 s), the official 2.28 pack 7.6
+to 8.0 s/step (87 to 92 s). By the speed goal, QNN Anima is not worth more work
+on v79 unless a v79-compiled context closes that gap (unmeasured). Still open if
+it is picked up: the HTP last-step loss (37 dB against 46 dB emulated, the same
+at 512 and 512x768), the `tplconv` key-prefix patch with a test, FP8
+checkpoints, Anima LoRA keys.
 
 ### 6. Older chips: what is untested on phones
 

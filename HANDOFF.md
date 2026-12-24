@@ -23,9 +23,9 @@ text-encoder LoRA merging, refusal of pre-v69 chips, folder export, LoRA
 default 1.0 with a speed-LoRA `config.json`, free-storage gates for
 storage-backed compiles, and the PC conversion kit (`pc/`, [docs/PC.md](docs/PC.md)).
 Most of it is now phone-measured on the S25 Ultra (numbers below); what is not
-is listed under "Untested". The test app on the phone is the
-`com.abrah.npuforge.preview` build of `0169258`; the signed release app was
-not touched.
+is listed under "Untested". The phone has both the signed 1.0.13 and the
+`com.abrah.npuforge.preview` build of `0169258` (heap RAM share off). Nightmare
+Mobile 1.6.362 is installed there, untouched by this session's tests.
 
 ## Numbers (phone: S25 Ultra, SM8750, v79; Nightmare Mobile 1.6.359)
 
@@ -40,6 +40,8 @@ not touched.
 | SD1.5 extra sizes | compiles 341.8 / 339.4 s vs 173.9 s main; peak +39 % (512x768) / +27 %; renders 5.3 to 5.6 s | notes/2026-12-01-phone-tests-2.md A |
 | SD1.5 231-token patch | compiled 164.6 s, +1 % memory, 3.2 MB; not readable by Nightmare yet | same |
 | Anima DiT part1, shell compile | 512 px: 691 s; 1024 px: stopped after 42 min, 637 GB written | same B |
+| Anima DiT part1 at 512x768, shell compile | stopped at about 20 min; 90.6 GB written by 320 s (about 280 MB/s) | notes/2026-12-01-anima-512x768.md |
+| Anima 1024 in Nightmare 1.6.362, Euler 10 steps | ggml 3.6 to 3.9 s/step; AnimaForge 2.50 FP16 v75 4.6 to 4.9; official 2.28 7.6 to 8.0 | notes/2026-12-02-animaforge-in-nightmare.md |
 
 Simulator-only results that matter for decisions: per-channel FC weights
 (`pcb`) +1.9 dB at no cost, int16 3x3 convs +5.8 to 6.6 dB for +541 MB
@@ -47,11 +49,14 @@ Simulator-only results that matter for decisions: per-channel FC weights
 run-time path feeds 70 to 92 % of them ([docs/LIMITS.md](docs/LIMITS.md) §LoRA
 behavior).
 
-## In progress elsewhere (other sessions; do not restart)
+## In progress elsewhere
 
-- **Speed-LoRA rented-host run** (ablation, Swap LoRA path and baked DMD2 in the
-  simulator), notes/2026-12-01-speed-loras.md §8.
-
+Nothing running: no agents, no rented boxes (Vast shows 0 instances). Owed by
+Nightmare for full npuforge support (written into Nightmare's
+`notes/HANDOFF.md` 2026-12-02): loading 231-token SD1.5 text encoders, and a
+check of what it feeds the Swap graph's run-time LoRA inputs
+(notes/2026-12-01-speed-loras.md §9). When the first lands, drop the "not
+usable yet" lines from README, LIMITS and the app's `extra_sizes_note`.
 
 MOSS-Image on QNN was studied on a host and stopped (no port; 8.5 GB for 42
 int8 blocks at 1024, 61 min to compile one block): notes/2026-12-01-moss-qnn-blocks.md.
@@ -93,7 +98,12 @@ Released in the order in [ROADMAP.md](ROADMAP.md) §1: Nightmare
 - **The SDXL Swap UNet under box64 on the S25**: it hung the phone after
   27 min. Shell compiles must raise their own `oom_score_adj` (800) and stop on
   swap growth, not only on MemAvailable.
-- **Anima 1024 on the phone** with the storage-backed heap: 637 GB of writes.
+- **Anima on the phone** with the storage-backed heap, any size Nightmare would
+  use: 1024 wrote 637 GB in 42 min; 512x768 90.6 GB by 320 s. The user skipped
+  512x768 (2026-12-02). A phone shell's `$(( ))` is 32-bit: compare byte
+  counters in MB with awk, or a write cap never fires.
+- **QNN Anima for speed on the S25**: ggml is faster at 1024 than both the
+  official and the AnimaForge pack (ROADMAP §5).
 - **Float32 graph I/O on chips without FP16**: any float32 boundary adds a
   Convert the SoC 85 validator rejects. Use uint16 I/O.
 - **The direct 512x768 graph**: 13 dB worse on the simulator; the shipped one
