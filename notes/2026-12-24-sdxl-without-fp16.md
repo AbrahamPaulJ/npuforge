@@ -41,8 +41,27 @@ VAE**: its buffers are half the size and the copy runs past them.
 | SDXL VAE decoder, version 3 | 68, 4 MB | 214,601,848 | 9 min 11 s | 8.2 GB |
 | SDXL VAE encoder, version 3 | 68, 4 MB | 137,525,352 | 5 min 19 s | 4.6 GB |
 
-The files were not kept. SHA-256 of what was made: `sums.txt` in the work
-folder (last section).
+The whole export with the changed kit (`--target v73_nofp16 --sdxl-int-vae`),
+SDXL base 1.0, both at the same time:
+
+| Export | Zip | Time | Peak RSS | UNet | Decoder | Encoder |
+|---|---|---|---|---|---|---|
+| Plain | 3,924,596,610 | 36 min 20 s | 15.7 GB | 2,662,637,200 | 157,196,408 | 105,564,264 |
+| Swap (LoRA, ControlNet, IP-Adapter) | 3,972,436,423 | 44 min 46 s | 18.5 GB | 2,710,683,776 | 157,143,160 | 105,314,408 |
+
+Its plain UNet is byte-identical to the one compiled on its own (SHA-256
+480bb47e...). **Do not count on that:** the Swap UNet came out the same size
+as before with other bytes, and those two decoders, from one recording with one
+set of settings, differ even in size. They are also about
+10 % smaller than the table's, which were compiled without the kit's
+`finalize_config`. The recording itself is exact: recording its replay gives
+the same bytes, for both graphs. So compare a remade VAE by its recording:
+
+- `vae_decoder.qgr` 93,449,080 bytes, 74e418b213c2ebb959d8259196bc4ee15fd0c170020d3a8900137bdb28b2b05a
+- `vae_encoder.qgr` 68,625,784 bytes, 36fd25cacbbe8eb7e63e97fb7c00c4d8752c9587900aae1d5df7d1746e8b3156
+
+The contexts and zips were not kept. The two recordings were, in the work
+folder's `qgr/`, with every checksum in `ivae/res/sums.txt` and `sums-v3.txt`.
 
 ## Quality of the VAE (estimate)
 
@@ -81,7 +100,8 @@ How it got there, so nobody repeats it:
 
 ## Make it again
 
-About 1.5 hours for one VAE version with both UNets, on 24 cores and 32 GB.
+With the two recordings only step 6's `convert` line is needed: about 40
+minutes on 24 cores and 24 GB. From nothing, about 1.5 hours more.
 Work folder on the maintainer's PC: `LocalDream/swap-v73-2026-12-24/npuforge/`
 (outside this repository). `ivae/res/` holds the exact ranges, logs, scores and
 checksums, so the steps marked * can be skipped.
