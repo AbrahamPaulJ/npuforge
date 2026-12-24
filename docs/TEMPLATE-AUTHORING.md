@@ -181,8 +181,20 @@ lib beside it. The variant rewrites are described in
 [notes/2026-12-01-sd15-512x768-231tok.md](../notes/2026-12-01-sd15-512x768-231tok.md).
 
 The lib, `recipe.bin` and the three patches ship together. An old lib with a new recipe,
-or the reverse, aborts at compose ("pack has N axis encodings, graph wants 1"). The
-inpaint template can be re-typed the same way once its source is found. The Swap v3
+or the reverse, aborts at compose ("pack has N axis encodings, graph wants 1").
+
+Where they land. `recipe.bin` is TRACKED in git as `template/recipe.bin`, and every app
+build copies it into `app/src/main/assets/template/` (docs/BUILD.md). The lib and the
+patches are not tracked; they are supplied separately. Committing a `pcb`
+`template/recipe.bin` therefore breaks every SD1.5 conversion on any checkout whose local
+lib is still the old one, the release build and the PC kit (`pc/build_kit.sh` packs the
+app's assets) included. So the new lib and patches go out to every builder in the same
+change. That change also updates the old lib's SHA-256 (`cd9e13db…`) in docs/BUILD.md
+and in `SHIPPED_LIB` and `VARIANTS` in `tests/test_zstdpatch.py`, and the `recipe.bin`
+size in `template/README.md`. The entry count stays 2,383. With the assets present,
+`tests/test_tpl_retype.py` checks that the asset `recipe.bin` is the tracked one.
+
+The inpaint template can be re-typed the same way once its source is found. The Swap v3
 template cannot, because its source is missing.
 
 ## 5. What the render harness has to do

@@ -282,6 +282,17 @@ class RetypeTest(unittest.TestCase):
         # Base template: 88 per-tensor uint8 FC weights. A pcb recipe: 0, and 88 per-channel.
         self.assertIn((fc_u8, fc_i8), ((88, 0), (0, 88)))
 
+    def test_asset_recipe_bin_is_the_tracked_one(self):
+        # The app ships app/src/main/assets/template/recipe.bin, copied from the tracked
+        # template/recipe.bin (docs/BUILD.md). A pcb recipe committed without the copy, or a
+        # copy without the commit, pairs the wrong recipe with the local lib.
+        tracked = ROOT / "template/recipe.bin"
+        asset = ROOT / "app/src/main/assets/template/recipe.bin"
+        if not tracked.is_file() or not asset.is_file():
+            self.skipTest("template/recipe.bin or the generated template assets not present")
+        self.assertEqual(asset.read_bytes(), tracked.read_bytes(),
+                         "assets/template/recipe.bin differs from the tracked template/recipe.bin")
+
     def python_pack(self, recipe, name):
         sd = checkpoint()
         ckpt = self.work / "ckpt.safetensors"
