@@ -231,8 +231,9 @@ object CheckpointInfo {
         var invalid: String? = null
         for (name in unetRequired) {
             val tensor = header.optJSONObject(name) ?: continue
-            if (tensor.optString("dtype") !in setOf("F16", "F32", "BF16") && invalid == null) {
-                invalid = "$name has unsupported dtype ${tensor.optString("dtype")}; expected F16, F32 or BF16."
+            // F64 is read as float32 by tplconv and componentconv (docs/LIMITS.md, supported inputs).
+            if (tensor.optString("dtype") !in setOf("F16", "F32", "BF16", "F64") && invalid == null) {
+                invalid = "$name has unsupported dtype ${tensor.optString("dtype")}; expected F16, F32, BF16 or F64."
             }
         }
         val clipManifest = "${clipDirectory ?: model.componentDirectory}/clip_requirements.json"
@@ -272,7 +273,9 @@ object CheckpointInfo {
                 val dtype = tensor.optString("dtype")
                 if (!matches && invalid == null) {
                     invalid = "$name has shape $actual; expected $shape."
-                } else if ((0 until dtypes.length()).none { dtypes.getString(it) == dtype } && invalid == null) {
+                } else if ((0 until dtypes.length()).none { dtypes.getString(it) == dtype } && dtype != "F64" &&
+                    invalid == null
+                ) {
                     invalid = "$name has unsupported dtype $dtype; expected $dtypes."
                 }
             }

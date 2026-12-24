@@ -16,6 +16,7 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -242,12 +243,22 @@ uint16_t toBfloat16(float value) {
     return static_cast<uint16_t>(bits >> 16);
 }
 
-// Decodes a whole F16/F32/BF16 tensor of `file` to float32 after checking its byte range.
+// double -> float, round to nearest even (numpy's astype(float32)). A value at or past
+// float range's rounding edge becomes inf by IEEE rules; it is spelled out because a
+// plain cast of an out-of-range double is undefined in C++.
+float fromDouble(double value) {
+    if (std::fabs(value) >= 0x1p128 - 0x1p103) return value > 0 ? std::numeric_limits<float>::infinity() : -std::numeric_limits<float>::infinity();
+    return static_cast<float>(value);
+}
+
+// Decodes a whole F16/F32/BF16/F64 tensor of `file` to float32 after checking its byte range.
+// F64 is narrowed to the nearest float32 (ties to even, as numpy's astype(float32)).
 std::vector<float> readTensor(const Checkpoint& file, const std::string& name) {
     const auto found = file.tensors.find(name);
     if (found == file.tensors.end()) fail("missing tensor " + name);
     const Tensor& tensor = found->second;
-    const unsigned width = tensor.dtype == "F32" ? 4 : (tensor.dtype == "F16" || tensor.dtype == "BF16") ? 2 : 0;
+    const unsigned width = tensor.dtype == "F32" ? 4 : tensor.dtype == "F64" ? 8
+                         : (tensor.dtype == "F16" || tensor.dtype == "BF16") ? 2 : 0;
     if (!width) fail("unsupported tensor dtype " + tensor.dtype + ": " + name);
     uint64_t count = 1;
     for (const uint64_t dimension : tensor.shape) {
@@ -261,6 +272,7 @@ std::vector<float> readTensor(const Checkpoint& file, const std::string& name) {
     for (size_t i = 0; i < values.size(); ++i) {
         uint16_t bits;
         if (width == 4) std::memcpy(&values[i], source + i * 4, 4);
+        else if (width == 8) { double wide; std::memcpy(&wide, source + i * 8, 8); values[i] = fromDouble(wide); }
         else { std::memcpy(&bits, source + i * 2, 2); values[i] = tensor.dtype == "F16" ? fromHalf(bits) : fromBfloat16(bits); }
     }
     return values;
@@ -472,8 +484,8 @@ void convert(const char* directory, const char* checkpointPath, const char* dest
         const auto& tensor = *rule.tensor;
         const std::vector<uint64_t> expected = rule.rank == 1 ? std::vector<uint64_t>{rule.sourceRows} : std::vector<uint64_t>{rule.sourceRows, rule.sourceCols};
         if ((rule.rank != 1 && rule.rank != 2) || tensor.shape != expected || (rule.rank == 1 && rule.sourceCols != 1)) fail("CLIP tensor shape mismatch: " + rule.source);
-        if (tensor.dtype != "F16" && tensor.dtype != "F32" && tensor.dtype != "BF16") fail("unsupported CLIP tensor dtype " + tensor.dtype + ": " + rule.source);
-        const uint64_t tensorBytes = static_cast<uint64_t>(rule.sourceRows) * rule.sourceCols * (tensor.dtype == "F32" ? 4 : 2);
+        if (tensor.dtype != "F16" && tensor.dtype != "F32" && tensor.dtype != "BF16" && tensor.dtype != "F64") fail("unsupported CLIP tensor dtype " + tensor.dtype + ": " + rule.source);
+        const uint64_t tensorBytes = static_cast<uint64_t>(rule.sourceRows) * rule.sourceCols * (tensor.dtype == "F32" ? 4 : tensor.dtype == "F64" ? 8 : 2);
         if (tensor.offsets.size() != 2 || tensor.offsets[1] < tensor.offsets[0] || tensor.offsets[1] - tensor.offsets[0] != tensorBytes || tensor.offsets[1] > checkpoint.mapping.size - checkpoint.base) fail("invalid CLIP tensor data range: " + rule.source);
         const uint64_t inputRows = (rule.flags & 1) ? rule.cols : rule.rows;
         const uint64_t inputCols = (rule.flags & 1) ? rule.rows : rule.cols;
@@ -504,6 +516,11 @@ void convert(const char* directory, const char* checkpointPath, const char* dest
         for (const auto& literal : output.literals) writeAt(output.fd, literal.bytes, literal.size, literal.offset);
     }
     std::printf("CLIP weights: %zu mapped tensors; writing %zu checkpoint-owned files\n", rules.size(), outputs.size());
+    {
+        std::unordered_set<std::string> wide;
+        for (const auto& rule : rules) if (rule.tensor->dtype == "F64") wide.insert(rule.source);
+        if (!wide.empty()) std::printf("CLIP weights: %zu F64 tensors read as float32\n", wide.size());
+    }
     std::fflush(stdout);
     size_t completed = 0;
     const size_t pageSize = static_cast<size_t>(sysconf(_SC_PAGESIZE));
@@ -528,6 +545,7 @@ void convert(const char* directory, const char* checkpointPath, const char* dest
                 if (lora) value = (*lora)[index];
                 else if (tensor.dtype == "F16") { uint16_t bits; std::memcpy(&bits, source + index * 2, 2); value = fromHalf(bits); }
                 else if (tensor.dtype == "BF16") { uint16_t bits; std::memcpy(&bits, source + index * 2, 2); value = fromBfloat16(bits); }
+                else if (tensor.dtype == "F64") { double wide; std::memcpy(&wide, source + index * 8, 8); value = fromDouble(wide); }
                 else std::memcpy(&value, source + index * 4, 4);
                 value *= rule.multiplier;
                 if (!std::isfinite(value)) fail("nonfinite CLIP weight: " + rule.source);

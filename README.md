@@ -319,8 +319,8 @@ See [build instructions](docs/BUILD.md), [test coverage](docs/TESTING.md), and
 ## Current scope
 
 - SD1.5 at 512 × 512 (text-to-image and 9-channel inpainting; plain SD1.5 also
-  at 512 × 768 and 768 × 512) and SDXL at 1024 × 1024; complete LDM-layout F16/F32/BF16 checkpoints, including mixed
-  weight dtypes. BF16 input is expanded to FP32;
+  at 512 × 768 and 768 × 512) and SDXL at 1024 × 1024; complete LDM-layout F16/F32/BF16/F64 checkpoints, including mixed
+  weight dtypes. BF16 input is expanded to FP32 and F64 input is rounded to FP32;
   compiled graph precision is unchanged.
 - Supported UNet LoRA layers include attention, ResNets and sampler convolutions.
   Unmatched tensors produce a warning; matched layers still merge. Kohya

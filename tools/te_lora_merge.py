@@ -5,7 +5,7 @@
                      --lora <lora.safetensors>[:<strength>] [--lora ...]
 
 The written checkpoint is the base file with every merged text-encoder tensor replaced
-in place, in its own dtype (F16, F32 or BF16); all other bytes are copied. Converting it
+in place, in its own dtype (F16, F32, BF16 or F64); all other bytes are copied. Converting it
 with `componentconv` and no LoRA must give the same bytes as converting the base with
 `componentconv --lora ...`. That equality is the native test (tests/test_te_lora.py).
 
@@ -13,6 +13,8 @@ with `componentconv` and no LoRA must give the same bytes as converting the base
 
 in float32, rank terms accumulated in order into a zero buffer, scaled once, added, then
 rounded to the tensor's dtype (round to nearest even). Stacked adapters apply in order.
+F64 tensors are read as float32 (nearest, ties to even) like componentconv does, and a
+merged F64 tensor is written back as those float32 values widened, which is exact.
 
 Module names are built forwards from checkpoint keys (kohya's "." -> "_" is lossy):
 
@@ -42,7 +44,7 @@ HF_TOWERS = (("cond_stage_model.transformer.text_model.encoder.layers.", "lora_t
 OPENCLIP = "conditioner.embedders.1.model.transformer.resblocks."
 OPENCLIP_MEMBERS = {"attn.out_proj.weight": "self_attn_out_proj",
                     "mlp.c_fc.weight": "mlp_fc1", "mlp.c_proj.weight": "mlp_fc2"}
-WIDTH = {"F16": 2, "F32": 4, "BF16": 2}
+WIDTH = {"F16": 2, "F32": 4, "BF16": 2, "F64": 8}
 
 
 class SafeTensors:
@@ -70,6 +72,8 @@ class SafeTensors:
             values = np.frombuffer(data, "<f2").astype(np.float32)
         elif dtype == "BF16":
             values = (np.frombuffer(data, "<u2").astype(np.uint32) << 16).view(np.float32)
+        elif dtype == "F64":
+            values = np.frombuffer(data, "<f8").astype(np.float32)
         else:
             values = np.frombuffer(data, "<f4").astype(np.float32)
         return values.reshape(info["shape"])
@@ -200,6 +204,8 @@ def merged_tensor(base, key, entries):
     if dtype == "BF16":
         bits = weight.view(np.uint32).astype(np.uint64)
         return (((bits + 0x7FFF + ((bits >> 16) & 1)) >> 16) & 0xFFFF).astype("<u2")
+    if dtype == "F64":
+        return weight.astype("<f8")
     return weight.astype("<f4")
 
 

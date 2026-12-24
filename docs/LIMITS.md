@@ -31,7 +31,7 @@ writer); the MediaStore folder path has not run on a phone yet.
 |                               | SD1.5                                                  | SDXL                                                        |
 |-------------------------------|--------------------------------------------------------|-------------------------------------------------------------|
 | Input                         | Single-file `.safetensors`, supported LDM layout       | Single-file `.safetensors`, supported SDXL-base layout      |
-| Input weight dtypes           | F16/F32/BF16                                           | F16/F32/BF16                                                |
+| Input weight dtypes           | F16/F32/BF16/F64                                       | F16/F32/BF16/F64                                            |
 | Image size                    | 512 × 512; optional 512 × 768 / 768 × 512 patches      | 1024 × 1024                                                 |
 | Checkpoint-owned components   | UNet, CLIP and embeddings, VAE encoder and decoder     | UNet, CLIP-L/CLIP-G and embeddings, VAE encoder and decoder |
 | Compiler target               | Phone's own arch; config v73 / soc43, 8 MB VTCM         | Phone's own arch; config v75 / soc57, 8 MB VTCM             |
@@ -134,7 +134,12 @@ the UNet retains the template's calibration rather than being recalibrated for
 each checkpoint. VAE internal arithmetic is FP16 despite float32 external I/O;
 a checkpoint requiring float32 VAE arithmetic may not work faithfully.
 BF16 checkpoint and adapter inputs are expanded into FP32 before the existing
-weight conversion; this does not enable BF16 graph execution.
+weight conversion; this does not enable BF16 graph execution. F64 tensors (some
+CivitAI SD1.5 files mix them in) are read as FP32, each value rounded to the
+nearest float32, so they convert exactly like an F32 file holding those values;
+a value beyond float32 range becomes infinite and fails the non-finite weight
+check. Tensors the conversion does not read (schedule buffers, `position_ids`,
+`model_ema.*`) are not checked, whatever their dtype.
 
 See [SD1.5 components](SD15-COMPONENTS.md),
 [SDXL components](SDXL-COMPONENTS.md) and [SDXL.md](SDXL.md) for contracts.
@@ -244,7 +249,7 @@ produces a separate exported model. The app's strength slider spans −1.0 to 2.
 | Standard kohya `lora_down`, `lora_up`, optional `alpha`                                              | General PEFT/diffusers adapter file layouts                                   |
 | Attention, ResNet, input/output convolution, down/up sampling and time/additional embedding mappings | Arbitrary adapter naming schemes                                              |
 | Linear and convolution down weights with a 1×1 up kernel                                             | Spatial up kernels and format-specific LoCon/LyCORIS/LoHa/DoRA/IA3 arithmetic |
-| F16/F32/BF16 adapters                                                                                | Other weight dtypes                                                           |
+| F16/F32/BF16/F64 adapters (F64 read as F32)                                                          | Other weight dtypes                                                           |
 | UNet merging                                                                                         | Text-encoder LoRA in SD1.5 Swap and SDXL Swap exports (see below)             |
 | Kohya text-encoder merging (`lora_te_`, `lora_te1_`, `lora_te2_`), host-tested only                  | Text-encoder embeddings, CLIP-G `text_projection`, PEFT `text_encoder.*` keys |
 
@@ -315,7 +320,7 @@ before any graph rule reads them:
 The arithmetic is float32 (rank terms summed in order into a zero buffer, scaled
 once, then added; stacked adapters in the order given). Each merged tensor is
 then rounded to the checkpoint tensor's own dtype (F16 and BF16 round to nearest
-even, F32 is unchanged), exactly as if the merged checkpoint had been saved and
+even, F32 is unchanged; an F64 tensor was read as F32 and stays so), exactly as if the merged checkpoint had been saved and
 then converted. A missing `alpha` means alpha = rank. The CLIP's usual encodings
 (FP16 CLIP-L, INT8 CLIP-G) follow unchanged.
 
@@ -339,7 +344,7 @@ are reported as unmatched; with clip skip 1 they merge.
 
 `tools/te_lora_merge.py` is the Python reference. Converting its merged
 checkpoint must give the same bytes as `componentconv --lora` on the original;
-`tests/test_te_lora.py` checks this on synthetic CLIPs in F16, F32 and BF16 with
+`tests/test_te_lora.py` checks this on synthetic CLIPs in F16, F32, BF16 and F64 with
 every CLIP encoding, fused q/k/v slicing and stacked adapters, and on one
 real-sized layer of each text encoder. The real SD1.5 and SDXL checkpoint key
 sets, with kohya module names and shapes, check the key map (native against

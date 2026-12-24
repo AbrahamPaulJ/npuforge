@@ -40,7 +40,7 @@ def save(path, tensors, payload=True):
     for name, (dtype, shape, values) in tensors.items():
         raw = b""
         if payload and values is not None:
-            kind = {"F16": "<f2", "F32": "<f4", "BF16": "<u2"}[dtype]
+            kind = {"F16": "<f2", "F32": "<f4", "BF16": "<u2", "F64": "<f8"}[dtype]
             raw = np.asarray(values).astype(kind).tobytes()
         header[name] = {"dtype": dtype, "shape": list(shape), "data_offsets": [len(data), len(data) + len(raw)]}
         data += raw
@@ -286,6 +286,32 @@ class TextEncoderLoraTest(unittest.TestCase):
         actual = (merged[key].astype(np.uint32) << 16).view(np.float32)
         np.testing.assert_allclose(actual, expected, rtol=1e-2, atol=1e-2)
         self.assertGreater(np.abs(actual - base.array(key)).max(), 0.05)
+
+    def test_f64_clip_and_adapter_match_reference(self):
+        # CivitAI SD1.5 files can store the CLIP as F64: it is read as float32, and the
+        # reference writes merged F64 tensors back as those float32 values, widened.
+        rng = np.random.default_rng(17)
+        tensors = clip_tensors(SD15, 2, 8, 16, "F64", lambda s: rng.normal(0, 0.5, s))
+        checkpoint = self.work / "base.safetensors"
+        save(checkpoint, tensors)
+        recipe = Recipe()
+        cycle = [dict(encoding=1, flags=2), dict(encoding=2), dict(encoding=3), dict(encoding=0, flags=4),
+                 dict(encoding=1, flags=1), dict(encoding=0, multiplier=0.125)]
+        for n, (name, (_, shape, _)) in enumerate(sorted(tensors.items())):
+            if len(shape) == 2:
+                recipe.add(name, shape, **cycle[n % len(cycle)])
+            else:
+                recipe.add(name, shape, encoding=n % 2)
+            recipe.expose(name, shape)
+        adapter = self.work / "f64.safetensors"
+        save(adapter, kohya_modules("lora_te_", 2, 8, 16, 4, rng, dtype="F64", alpha=2.0))
+        merged, _, native_log = self.assert_reference_identity(
+            recipe, checkpoint, [f"{adapter}:0.75"], {name: "F64" for name in tensors})
+        self.assertIn(f"{len(tensors)} F64 tensors read as float32", native_log)
+        self.assertEqual(len(merged), 12)
+        for name, values in merged.items():
+            self.assertEqual(values.dtype, np.dtype("<f8"))
+            np.testing.assert_array_equal(values, values.astype(np.float32).astype(np.float64), name)
 
     def test_text_encoder_only_adapter_is_accepted_and_unmatched_one_fails(self):
         rng = np.random.default_rng(3)

@@ -26,10 +26,11 @@ Keep the environment outside source control.
 
 | Area                 | Coverage                                                                                                                                     |
 |----------------------|----------------------------------------------------------------------------------------------------------------------------------------------|
-| Weight conversion    | FP16/FP32 rounding, convolution layout, attention reshaping, native/reference pack comparisons                                               |
+| Weight conversion    | FP16/FP32 rounding, F64 inputs read as nearest FP32, convolution layout, attention reshaping, native/reference pack comparisons              |
+| PC kit precheck      | `pc/npuforge_pc.py` dtype check: F64 accepted, other dtypes refused (standard library only, runs on Windows too)                             |
 | CLIP writer          | Quantization, QKV slicing, projection transpose, sparse recipe boundaries                                                                    |
 | LoRA                 | F16/F32 mappings, convolution/ResNet/embedding layers, stacked adapters, cache eviction, warning-and-continue behavior for unmatched tensors |
-| Text-encoder LoRA    | `componentconv --lora` against `tools/te_lora_merge.py` byte for byte (F16/F32/BF16 CLIPs, every encoding, fused q/k/v), real SD1.5/SDXL key maps |
+| Text-encoder LoRA    | `componentconv --lora` against `tools/te_lora_merge.py` byte for byte (F16/F32/BF16/F64 CLIPs, every encoding, fused q/k/v), real SD1.5/SDXL key maps |
 | VAE recipe authoring | Source attribution and ambiguous mappings after half-precision rounding                                                                      |
 | Compiler allocator   | Pooled small objects, alignment, calloc/realloc, C++ allocation, cross-thread use, foreign pointers and crash reporting                      |
 | zstdpatch            | `apply(diff(a, b)) == b` on synthetic files and edge cases, frame header (content size, checksum), wrong base and bad patch rejected, zstd CLI interop; with the generated template assets present, each `template/res/*.zst` applied to the shipped lib gives the measured size and SHA-256 |

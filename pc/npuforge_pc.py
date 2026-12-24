@@ -332,8 +332,8 @@ def validate(kit, header, model, clip_dir):
     invalid = None
     for name in required:
         t = header.get(name)
-        if t and t.get("dtype") not in ("F16", "F32", "BF16") and invalid is None:
-            invalid = "%s has unsupported dtype %s; expected F16, F32 or BF16." % (name, t.get("dtype"))
+        if t and t.get("dtype") not in ("F16", "F32", "BF16", "F64") and invalid is None:
+            invalid = "%s has unsupported dtype %s; expected F16, F32, BF16 or F64." % (name, t.get("dtype"))
     manifests = [os.path.join(clip_dir, "clip_requirements.json")]
     if not model.is_sdxl:
         manifests += [os.path.join(model.components_dir, c, "requirements.json") for c in ("vae_encoder", "vae_decoder")]
@@ -347,7 +347,7 @@ def validate(kit, header, model, clip_dir):
                 continue
             if list(t.get("shape") or []) != list(r["shape"]) and invalid is None:
                 invalid = "%s has shape %s; expected %s." % (r["name"], t.get("shape"), r["shape"])
-            elif t.get("dtype") not in r["dtypes"] and invalid is None:
+            elif t.get("dtype") not in r["dtypes"] and t.get("dtype") != "F64" and invalid is None:
                 invalid = "%s has unsupported dtype %s; expected %s." % (r["name"], t.get("dtype"), r["dtypes"])
     missing = [n for n in dict.fromkeys(req) if n not in names]
     if unet_n == 0 and any(k.startswith(("down_blocks.", "mid_block.")) for k in names):
