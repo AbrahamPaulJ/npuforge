@@ -219,6 +219,23 @@ object Converter {
             "\"features\":[" + features.joinToString(",") { "\"$it\"" } + "]}"
     }
 
+    /** A copy that cannot fit: megabytes it needs (rounded up) and megabytes free (rounded down). */
+    data class NoRoom(val neededMb: Long, val freeMb: Long)
+
+    /**
+     * Whether a file of [size] bytes can be copied where [free] bytes are free: null when it fits,
+     * else the two numbers for the message. A [size] that is null or not positive means the
+     * document provider did not give one (it need not): nothing is refused and the copy decides.
+     * ⚠ No margin is added on purpose: this refuses only a copy that is certain to fail, so a
+     * multi-GB copy does not run for minutes into a full disk. What the later stages need is
+     * checked where it is known ([heapStorageNeed]).
+     */
+    internal fun importNoRoom(size: Long?, free: Long): NoRoom? {
+        if (size == null || size <= 0 || free >= size) return null
+        val mb = 1_000_000L
+        return NoRoom((size + mb - 1) / mb, maxOf(free, 0) / mb)
+    }
+
     /**
      * Copies checkpoint or LoRA data into this conversion's work directory; [digest], when given,
      * hashes the bytes on the way (a baked LoRA's SHA-256 for the manifest, at no extra read).

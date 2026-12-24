@@ -485,6 +485,16 @@ of adapter effect and broader adapter coverage remain outstanding.
   asked for about 1.3 GB; that run passed only because space had been freed
   first. The gates are those peaks plus margin, from one checkpoint. The SDXL
   VAE source download still checks only its own size plus 1 GB.
+- **The copy of a checkpoint or LoRA checks its own size first** (the size the
+  document provider gives; none given, the copy decides) and stops with the
+  megabytes needed and free (`Converter.importNoRoom`). It adds no margin: it
+  only refuses a copy that is certain to fail. ⚠ A conversion can still run
+  out of space later (the weight pack, a compile without the storage-backed
+  heap): the tool then fails with its own message and the report keeps what it
+  could write. Before 2026-12-24 a disk that filled during a conversion could
+  close the app with no message, because the report's own write error replaced
+  the failure (`ReportLines`), and `tplconv` did not notice a failed write at
+  all (it left a full-size pack with zeros and exit status 0).
 - **An SDXL conversion with the all-files heap writes about 0.3 TB to the
   phone's flash.** Measured on the S25 Ultra in the app (WAI-REALISM-Illustrious
   v1.0, VAE already cached, 2026-12-01,

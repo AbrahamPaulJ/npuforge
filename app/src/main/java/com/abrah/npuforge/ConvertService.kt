@@ -485,6 +485,7 @@ class ConvertService : Service() {
 
                     step++
                     post(getString(R.string.stage_import))
+                    requireRoomFor(uri, work, diagnostic)
                     val ckpt = Converter.importFile(this@ConvertService, uri, File(work, "ckpt.safetensors")) { bytes ->
                         post(getString(R.string.stage_import), "${bytes / 1_000_000} MB")
                     }
@@ -548,6 +549,7 @@ class ConvertService : Service() {
                         step++
                         post(getString(R.string.stage_lora))
                         val sha = MessageDigest.getInstance("SHA-256")
+                        requireRoomFor(u, work, diagnostic)
                         val file = Converter.importFile(
                             this@ConvertService, u, File(work, "lora_$idx.safetensors"), sha,
                         ) { bytes ->
@@ -762,6 +764,23 @@ class ConvertService : Service() {
             if (c.moveToFirst()) c.getString(0) else null
         }
     }.getOrNull() ?: uri.lastPathSegment.orEmpty()
+
+    /**
+     * Stops before a copy into [work] that cannot fit ([Converter.importNoRoom]), with the size the
+     * document provider gives for [uri] (`OpenableColumns.SIZE`; none given: the copy decides).
+     */
+    private fun requireRoomFor(uri: Uri, work: File, report: ConversionReport) {
+        val size = runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
+            }
+        }.getOrNull()
+        val free = work.usableSpace
+        report.record("Copy of ${displayName(uri)}: size=${size ?: "not given"} free=$free")
+        Converter.importNoRoom(size, free)?.let {
+            throw Converter.Failure(getString(R.string.import_no_room, it.neededMb, it.freeMb))
+        }
+    }
 
     /**
      * The refusal for a phone whose NPU is known to be older than conversion supports
