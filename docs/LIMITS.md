@@ -138,9 +138,19 @@ Nightmare Mobile 1.6.033, the first version that reads the `INPAINT` marker and
 runs npuforge's float32 SD1.5 VAE (earlier versions fail every npuforge SD1.5
 export at `vae_encode`). Fancy-Ai inpaint support is unknown.
 
-Converting an ordinary 4-channel checkpoint into an inpainting model
-(add-difference) was measured but is not implemented. LoRA modules on
-`conv_in` do not fit the 9-channel weight and stop the conversion.
+An ordinary 4-channel checkpoint can also be converted into an inpainting model
+(add-difference): the app downloads the SD1.5 inpainting difference listed
+under Downloads and adds it after any LoRA
+([SD15-INPAINT.md](SD15-INPAINT.md#in-the-app)). A LoRA baked into a native
+9-channel inpaint checkpoint may carry a `conv_in` module trained on a
+4-channel UNet, so its delta is 4 input channels wide: that delta goes into
+channels 0 to 3 (the latent) and channels 4 to 8 (mask and masked image) keep
+the checkpoint's weights. Any other shape mismatch still stops the conversion.
+This is host-tested only (`tests/test_inpaint_lora.py`, `tplconv` against
+`tools/lora_merge.py`), not yet run on a phone; 1.0.13 and earlier stop the
+conversion with `lora delta ... does not fit weight`. Few adapters train
+`conv_in` at all (kohya's conv LoRAs leave it out; LyCORIS-style full adapters
+can include it).
 
 ### SDXL inpainting checkpoints are refused
 

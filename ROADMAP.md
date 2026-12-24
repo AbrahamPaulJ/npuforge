@@ -161,9 +161,10 @@ The 9-channel template is built and phone-verified
 ([SD15-INPAINT.md](docs/SD15-INPAINT.md)), and add-difference for 4-channel
 checkpoints works with the hosted difference. Remaining: whether Fancy-Ai runs
 a 9-channel UNet and a float32 SD1.5 VAE; a compressed difference to cut the
-1.7 GB download; LoRA on `conv_in` for inpaint checkpoints (apply the
-4-channel delta to channels 0 to 3 instead of rejecting it); a removal fixture
-and a non-photoreal checkpoint.
+1.7 GB download; a phone conversion of an inpaint checkpoint with a LoRA that
+has a `conv_in` module (its 4-channel delta now goes into channels 0 to 3,
+host-tested in `tests/test_inpaint_lora.py`); a removal fixture and a
+non-photoreal checkpoint.
 
 ### SDXL Swap inpaint: the add-difference does not transfer
 
