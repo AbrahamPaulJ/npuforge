@@ -27,7 +27,9 @@ Module names are built forwards from checkpoint keys (kohya's "." -> "_" is loss
 
 M is self_attn.{q,k,v,out}_proj or mlp.fc{1,2}, written with "_". Only kohya
 `lora_down` / `lora_up` / optional `alpha` (default rank) is merged; other text-encoder
-tensors (PEFT `text_encoder.*`, DoRA, LoHa) are reported and skipped.
+tensors (PEFT `text_encoder.*`, DoRA, LoHa) are reported and skipped. With a recipe,
+modules for checkpoint tensors the graph never reads (SDXL CLIP-L layer 11, SD1.5 layer
+11 at clip skip 2) are reported as having no effect, not as unmatched.
 """
 import json
 import re
@@ -177,11 +179,23 @@ def plan(base, loras, sources):
                 mods.setdefault(key, []).append((lora, module, first, rows, scale))
                 used.update((down, up))
                 matched += 1
+        # Modules for checkpoint tensors the graph never reads (SDXL CLIP-L layer 11, SD1.5
+        # layer 11 at clip skip 2) cannot change the output: noted, not counted as unmatched.
+        unread = []
+        for key in sorted(set(base.tensors) - set(sources)):
+            for module, _, _ in text_targets(key, base.tensors[key]["shape"]):
+                down, up = module + ".lora_down.weight", module + ".lora_up.weight"
+                if down not in lora.tensors or up not in lora.tensors or down in used:
+                    continue
+                unread.append(module)
+                used.update((down, up))
+                if module + ".alpha" in lora.tensors:
+                    used.add(module + ".alpha")
         text = [k for k in lora.tensors if k.startswith(TE_PREFIXES)]
         other = len(text) != len(lora.tensors)
         modules = sum(k.endswith((".lora_down.weight", ".lora_A.weight")) for k in text)
         unmatched = sorted(set(text) - used)
-        reports.append((matched, modules, unmatched))
+        reports.append((matched, modules, unmatched, sorted(unread)))
         if not matched and not other:
             raise SystemExit("LoRA matched no text-encoder tensors and has no UNet tensors")
     return mods, reports
@@ -221,9 +235,11 @@ def merge(base_path, specs, out_path=None, recipe=None):
         path, strength = parse_spec(spec)
         loras.append((SafeTensors(path), strength))
     mods, reports = plan(base, loras, sources)
-    for spec, (matched, modules, unmatched) in zip(specs, reports):
+    for spec, (matched, modules, unmatched, unread) in zip(specs, reports):
         print(f"text-encoder LoRA {spec}: {matched} of {modules} modules merged; "
               f"{len(unmatched)} unmatched text-encoder tensors")
+        if unread:
+            print(f"{len(unread)} modules for layers this graph does not read (no effect; first: '{unread[0]}')")
         if unmatched:
             print(f"warning: ignoring {len(unmatched)} unsupported or unmatched text-encoder adapter "
                   f"tensors (first: '{unmatched[0]}'); merging the matched CLIP layers")

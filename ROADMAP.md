@@ -144,8 +144,10 @@ the non-commercial template derivation chain.
 
 Kohya text-encoder LoRA merges into the checkpoint-owned CLIPs, with a
 byte-for-byte Python reference ([LIMITS.md](docs/LIMITS.md) §Text-encoder LoRA).
-Still needed: an encoder-output comparison against a reference CLIP with the
-same LoRA, and a phone conversion and render with a text-encoder LoRA.
+Still needed: a run of `tools/te_lora_check.py` (the merged CLIP's output against
+diffusers with the same LoRA, on a Linux host, with its negative controls; see
+[TESTING.md](docs/TESTING.md)), and a phone conversion and render with a
+text-encoder LoRA.
 Additional adapter formats require their actual merge arithmetic; accepting an
 unfamiliar tensor name does not implement that format. BF16 graph execution is
 deferred; BF16 inputs are read as FP32.

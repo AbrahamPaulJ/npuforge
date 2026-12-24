@@ -128,7 +128,7 @@ report the invalid VAE instead of silently substituting another decoder.
 Kohya text-encoder LoRA (`lora_te_*`) is merged into the CLIP weights before
 `clip_v2.mnn` is written; it is host-tested only and not yet measured on a phone
 ([LIMITS.md](LIMITS.md) §Text-encoder LoRA). The clip skip 2 graph has no
-twelfth layer, so that layer's modules are reported unmatched. Clip skip is baked into the
+twelfth layer, so that layer's six modules have no effect and the log says so. Clip skip is baked into the
 exported `clip_v2.mnn`; the app offers 1 or 2 (default 2, the earlier contract;
 [CLIP-COMPONENTS.md](CLIP-COMPONENTS.md) §SD1.5). VAEs requiring full float32 arithmetic are
 not supported by these HTP templates. End-to-end phone conversion and rendering

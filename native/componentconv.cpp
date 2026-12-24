@@ -361,7 +361,7 @@ struct TextLoras {
     std::unordered_map<std::string, std::vector<TextMod>> byKey;  // checkpoint key -> mods, in adapter order
 
     // `spec` is "path[:strength]", as tplconv takes it. `sources` are the recipe's
-    // checkpoint keys, sorted; a module whose tensor the graph does not use stays unmatched.
+    // checkpoint keys, sorted; a module whose tensor the graph does not use is not merged.
     void add(const std::string& spec, const Checkpoint& checkpoint, const std::vector<std::string>& sources) {
         std::string path = spec;
         float strength = 1.0f;
@@ -398,6 +398,20 @@ struct TextLoras {
                 ++matched;
             }
         }
+        // Modules for checkpoint tensors this graph never reads (SDXL's CLIP-L layer 11, or
+        // SD1.5 layer 11 at clip skip 2: the output is taken before that layer) cannot change
+        // the output. They are noted, not warned about; "unmatched" stays for the rest.
+        std::vector<std::string> unread;
+        for (const auto& entry : checkpoint.tensors) {
+            if (std::binary_search(sources.begin(), sources.end(), entry.first)) continue;
+            for (const TextTarget& target : textTargets(entry.first, entry.second)) {
+                const std::string down = target.module + ".lora_down.weight", up = target.module + ".lora_up.weight";
+                if (!lora.tensors.count(down) || !lora.tensors.count(up) || used.count(down)) continue;
+                unread.push_back(target.module);
+                used[down] = used[up] = true;
+                if (lora.tensors.count(target.module + ".alpha")) used[target.module + ".alpha"] = true;
+            }
+        }
         size_t modules = 0;
         bool other = false;
         std::vector<std::string> unmatched;
@@ -408,6 +422,11 @@ struct TextLoras {
         }
         std::printf("text-encoder LoRA %s strength %.3f: %zu of %zu modules merged into the CLIP; %zu unmatched text-encoder tensors\n",
                     path.c_str(), strength, matched, modules, unmatched.size());
+        if (!unread.empty()) {
+            std::sort(unread.begin(), unread.end());
+            std::printf("%s: %zu modules for layers this graph does not read (no effect; first: '%s')\n",
+                        path.c_str(), unread.size(), unread.front().c_str());
+        }
         if (!unmatched.empty()) {
             std::sort(unmatched.begin(), unmatched.end());
             std::printf("warning: %s: ignoring %zu unsupported or unmatched text-encoder adapter tensors (first: '%s'); merging the matched CLIP layers\n",

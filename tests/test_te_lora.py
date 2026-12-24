@@ -386,6 +386,17 @@ class TextEncoderLoraTest(unittest.TestCase):
                   for key in sorted(mods) for _, module, first, rows, scale in mods[key]]
         return mapped, reports
 
+    def assert_shipped_recipe(self, directory, tensors, graph):
+        """The shipped recipe (a generated asset, absent from a source-only checkout) reads
+        the same LoRA-targeted checkpoint tensors as `graph`, and nothing the test lacks."""
+        path = ROOT / "app/src/main/assets" / directory / "clip_recipe.bin"
+        if not path.exists():
+            return
+        recipe = te_lora_merge.recipe_sources(path)
+        self.assertEqual(recipe - set(tensors), set(), directory)
+        targeted = lambda keys: {k for k in keys if te_lora_merge.text_targets(k, tensors[k][1])}
+        self.assertEqual(targeted(recipe), targeted(graph), directory)
+
     def real_adapter(self, path, towers, rng, unet=True):
         tensors = {}
         for prefix, layers, width, ff in towers:
@@ -417,17 +428,28 @@ class TextEncoderLoraTest(unittest.TestCase):
         self.assertIn(("cond_stage_model.transformer.text_model.encoder.layers.11.mlp.fc2.weight",
                        "lora_te_text_model_encoder_layers_11_mlp_fc2", 0, 768, np.float32(0.8 * 0.5 / 1)), native)
 
-        # The shipped clip-skip-2 graph has no layer 11: its modules warn and the rest merge.
+        # The shipped clip-skip-2 graph has no layer 11: its six modules cannot change the
+        # output, so they are noted as unread (no warning) and the rest merge.
         skip2 = {k for k in sources if ".layers.11." not in k}
         native, log = self.native_map(checkpoint, skip2, f"{adapter}:0.8")
         self.assertEqual(len(native), 66)
-        self.assertIn("66 of 72 modules merged into the CLIP; 18 unmatched text-encoder tensors", log)
-        self.assertIn("warning:", log)
+        self.assertIn("66 of 72 modules merged into the CLIP; 0 unmatched text-encoder tensors", log)
+        self.assertIn("6 modules for layers this graph does not read (no effect; "
+                      "first: 'lora_te_text_model_encoder_layers_11_mlp_fc1')", log)
+        self.assertNotIn("warning:", log)
+        reference, reports = self.reference_map(checkpoint, skip2, f"{adapter}:0.8")
+        self.assertEqual(native, reference)
+        self.assertEqual(reports[0][:3], (66, 72, []))
+        self.assertEqual(reports[0][3], sorted(f"lora_te_text_model_encoder_layers_11_{m}" for m in KOHYA_MEMBERS))
+        # With the generated assets present, the shipped recipes read exactly these layers.
+        self.assert_shipped_recipe("components_sd15", tensors, skip2)
+        self.assert_shipped_recipe("components_sd15/clip_skip1", tensors, sources)
 
     def test_real_sdxl_key_set_maps_clip_g_qkv_into_fused_rows(self):
         rng = np.random.default_rng(13)
         tensors = clip_tensors(CLIP_L, 12, 768, 3072, "F16", None)
         tensors.update(clip_tensors(CLIP_G, 32, 1280, 5120, "F16", None, openclip=True))
+        tensors[CLIP_L + "embeddings.token_embedding.weight"] = ("F16", [49408, 768], None)
         tensors[CLIP_G + "token_embedding.weight"] = ("F16", [49408, 1280], None)
         tensors[CLIP_G + "logit_scale"] = ("F16", [], None)
         checkpoint = self.work / "sdxl_header.safetensors"
@@ -453,6 +475,24 @@ class TextEncoderLoraTest(unittest.TestCase):
             self.assertIn((key, "lora_te2_text_model_encoder_layers_0_" + module, 0, rows, 0.625), native)
         self.assertIn((CLIP_L + "encoder.layers.3.self_attn.v_proj.weight",
                        "lora_te1_text_model_encoder_layers_3_self_attn_v_proj", 0, 768, 0.625), native)
+
+        # The shipped SDXL graph takes CLIP-L's penultimate output, so it never reads CLIP-L
+        # layer 11: a real conversion merges 258 modules and notes the other six as unread.
+        sdxl_graph = {k for k in sources if not (k.startswith(CLIP_L) and ".layers.11." in k)}
+        native, log = self.native_map(checkpoint, sdxl_graph, f"{adapter}:1.25")
+        self.assertEqual(len(native), 258)
+        self.assertIn("258 of 264 modules merged into the CLIP; 0 unmatched text-encoder tensors", log)
+        self.assertIn("6 modules for layers this graph does not read (no effect; "
+                      "first: 'lora_te1_text_model_encoder_layers_11_mlp_fc1')", log)
+        self.assertNotIn("warning:", log)
+        self.assertFalse([m for m in native if ".layers.11." in m[0] and m[0].startswith(CLIP_L)])
+        self.assertIn((CLIP_G + "transformer.resblocks.31.mlp.c_proj.weight",
+                       "lora_te2_text_model_encoder_layers_31_mlp_fc2", 0, 1280, 0.625), native)
+        reference, reports = self.reference_map(checkpoint, sdxl_graph, f"{adapter}:1.25")
+        self.assertEqual(native, reference)
+        self.assertEqual(reports[0][:3], (258, 264, []))
+        self.assertEqual(reports[0][3], sorted(f"lora_te1_text_model_encoder_layers_11_{m}" for m in KOHYA_MEMBERS))
+        self.assert_shipped_recipe("components_sdxl", tensors, sdxl_graph)
 
         # An SD1.5 adapter on an SDXL checkpoint matches nothing in the CLIP; its UNet part decides.
         sd15 = self.work / "sd15_lora.safetensors"

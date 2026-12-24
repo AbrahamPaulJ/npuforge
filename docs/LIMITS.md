@@ -365,10 +365,15 @@ The key map is built forwards from each checkpoint key, as for the UNet:
 in the module name): the CLIP attention and MLP layers that kohya trains. CLIP-G
 is stored in OpenCLIP naming with a fused q/k/v matrix, so the q, k and v deltas
 land in rows 0 to 1279, 1280 to 2559 and 2560 to 3839 of `in_proj_weight`. A
-typical SDXL kohya adapter has 264 text-encoder modules (72 CLIP-L, 192 CLIP-G),
-and all of them map. Only tensors the exported graph reads are merged: the
-default SD1.5 clip skip 2 graph has no twelfth layer, so that layer's six modules
-are reported as unmatched; with clip skip 1 they merge.
+typical SDXL kohya adapter has 264 text-encoder modules (72 CLIP-L, 192 CLIP-G).
+All 264 have a checkpoint tensor in the key map, and a conversion merges 258.
+Only tensors the exported graph reads are merged, and the SDXL graph takes
+CLIP-L's penultimate output, so it never reads CLIP-L's twelfth layer (layer 11).
+That layer's six modules (18 tensors) cannot change the output. The log counts
+them as "modules for layers this graph does not read (no effect)", without a
+warning. SD1.5 works the same way: the default clip skip 2 graph merges 66 of 72
+modules, clip skip 1 merges all 72. "Unmatched" and the warning are left for
+tensors that are really unsupported or have no checkpoint tensor.
 
 `tools/te_lora_merge.py` is the Python reference. Converting its merged
 checkpoint must give the same bytes as `componentconv --lora` on the original;
@@ -376,8 +381,21 @@ checkpoint must give the same bytes as `componentconv --lora` on the original;
 every CLIP encoding, fused q/k/v slicing and stacked adapters, and on one
 real-sized layer of each text encoder. The real SD1.5 and SDXL checkpoint key
 sets, with kohya module names and shapes, check the key map (native against
-Python). These are host checks: no phone conversion or render with a
-text-encoder LoRA has been made, so its effect on images is unmeasured here.
+Python), for all keys and for the keys the shipped graphs read. These are host
+checks: no phone conversion or render with a text-encoder LoRA has been made, so
+its effect on images is unmeasured here.
+
+Both sides of that check were written in this repository from one reading of the
+kohya format, so a shared misreading would pass it. `tools/te_lora_check.py`
+compares the merged CLIP, run in MNN, with diffusers and PEFT applying the same
+file to the same checkpoint and token ids: SD1.5 clip skip 1 or 2, SDXL's
+penultimate CLIP-L and CLIP-G states and CLIP-G's pooled output. It reports how
+much of the reference LoRA's effect the export carries (cosine and gain of the
+output change). **It has not been run yet**: there is no encoder-output
+measurement, and its pass limits (cosine 0.95, gain 0.9 to 1.1) are starting
+values. A run needs a Linux host with a real checkpoint and adapter. It counts
+only together with its negative controls (`--native-lora` with half the strength,
+the opposite sign and another adapter, with `--expect mismatch`).
 
 **Swap exports do not bake text-encoder LoRA.** SD1.5 Swap and SDXL Swap reject
 baked LoRAs, because the generating app applies the UNet half per render through
