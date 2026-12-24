@@ -65,15 +65,16 @@ int8 blocks at 1024, 61 min to compile one block): notes/2026-12-01-moss-qnn-blo
 ## Next step
 
 An SDXL UNet compile writes about 300 GB to flash with the all-files heap
-(app 309.7 GB in 36.6 min; shell 300.2 GB in 1,196 s). The uncommitted change
-on `sdxl-swap` adds an anonymous share to the heap (`QNN_COMPILER_HEAP_ANON_MIB`)
-and a plan for it in `Converter.heapPlan`, **switched off** because no compile
-with it finished (about 6.6x fewer writes through two thirds of the compile,
-then stopped by the shell guard or vanished at about 460 s;
-[notes/2026-12-01-heap-writes.md](notes/2026-12-01-heap-writes.md)), plus bytes
-written per tool in the conversion report. Not yet done: one in-app SDXL
-conversion with the installed preview to read those "Storage I/O" lines
-(ROADMAP §2).
+(app 309.7 GB in 36.6 min; shell 300.2 GB in 1,196 s). Since 1.0.13 the heap can
+keep an anonymous share (`QNN_COMPILER_HEAP_ANON_MIB`) and `Converter.heapPlan`
+has a plan for it, **switched off** because no compile with it finished (about
+6.6x fewer writes through two thirds of the compile, then stopped by the shell
+guard, or gone at about 460 s, most likely with an adbd restart;
+[notes/2026-12-01-heap-writes.md](notes/2026-12-01-heap-writes.md)). Next, on the
+phone: one in-app SDXL conversion with a normal build (read the "Storage I/O"
+lines, keep its `unet.bin`), then the same one with the test build
+`assemblePreview -PheapRamTest=true` (never shared), and count the differing
+bytes. Steps: ROADMAP §2. The test switch (2026-12-24) is not compiled or run yet.
 Released in the order in [ROADMAP.md](ROADMAP.md) §1: Nightmare
 1.6.362 (published 2026-12-02, carries the few-step sampler fix), then npuforge 1.0.13 (published 2026-12-02).
 

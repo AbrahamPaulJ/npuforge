@@ -146,6 +146,14 @@ From the repository root:
   ("npuforge preview") beside the signed app, with its own data. ⚠ Share this,
   not the debug APK: the debug build carries the debug-only DSP probe, its canary
   contexts and `app/src/debug/jniLibs` (Local Dream's CC BY-NC backend).
+- SDXL heap test build: `./gradlew :app:assemblePreview -PheapRamTest=true`. The
+  same preview APK (same path and application id) with `BuildConfig.HEAP_RAM_TEST`
+  on: the SDXL UNet compile keeps part of its heap in RAM, which no compile has
+  finished with yet ([ROADMAP.md](../ROADMAP.md) §2). It ignores the two marker
+  files and does not retry a killed compile with the heap on files, and the
+  conversion report says so ("HEAP_RAM_TEST build"). ⚠ For our own test phone
+  only, never to share; build the preview again without the property afterwards.
+  Without the property, and in debug and release builds, the switch is off.
 
 The Gradle tasks that compile `tplconv`, `componentconv`, `libcompiler_heap`,
 `libulexec` and `libzstdpatch` use the NDK's clang wrappers for the host OS, so the build also runs on Windows.

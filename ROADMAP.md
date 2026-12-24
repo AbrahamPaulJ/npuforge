@@ -32,15 +32,33 @@ allocator runs out of headroom on a 12 GB phone in use after 55 s. An anonymous
 share for blocks over 1 MiB (the scratch) cut writes about 6.6x and reached the
 compile's last phase in 600 s with 46.5 GB written, but no such compile has
 finished: the last phase takes about 2 GB outside the heap and the test's 1.5 GB
-MemAvailable guard stopped each run; a 4,000 MiB share wrote nearly as much as
-all files, and two runs vanished at about 460 s with no exit record
-(notes/2026-12-01-heap-writes.md). The app has the plan (`Converter.heapPlan`,
-fallback to all files after a kill) but keeps it off (`HEAP_RAM_SHARE`); bytes
-written per tool are now in the report. Next: find what ends the runs at 460 s,
-then finish one 6,000 MiB compile on an idle phone (or with the share released
-before the last phase) and compare its `unet.bin` with the all-files output
-(MD5 `008c441a...`; two compiles normally differ by about 2 bytes) before
-switching the plan on.
+MemAvailable guard stopped three runs there; a 4,000 MiB share wrote nearly as
+much as all files, and two runs vanished at about 460 s with no exit record
+(notes/2026-12-01-heap-writes.md). Those two were most likely the test method,
+not the allocator (inferred, 2026-12-24): they ran from adb shell, and when
+Android restarts adbd, init kills every process adbd started, compiler and
+watchdog together. A compile started by the app is not in that group.
+
+The app has the plan (`Converter.heapPlan`, fallback to all files after a kill)
+but keeps it off (`HEAP_RAM_SHARE`); bytes written per tool are in the report.
+Next, in this order, all on the phone and in the app:
+
+1. Convert one SDXL checkpoint with a normal build (all files). Read its
+   "Storage I/O" lines and keep the exported `unet.bin`.
+2. Convert the same checkpoint with the test build (`-PheapRamTest=true`,
+   [docs/BUILD.md](docs/BUILD.md); never shared) on an idle phone. It does not
+   retry on files after a kill, so a failed test does not add another 0.3 TB.
+3. If it finishes, count the bytes that differ between the two `unet.bin` files
+   (same size first, then `cmp -l a b | wc -l`). An MD5 comparison says nothing
+   here: two normal compiles already differ, by 2 bytes measured on SD1.5 UNets
+   ([docs/LIMITS.md](docs/LIMITS.md)). The figure for SDXL is not measured.
+4. If Android kills it in the last phase, give `native/compiler_heap.c` a
+   free-memory floor (new mappings go to files while MemAvailable is under it),
+   with the value taken from that run's report. Not written yet on purpose: in
+   the all-files run MemAvailable fell a further 1.2 GiB after the 2 GB drop, so
+   a guessed floor would either act for most of the compile or too late.
+
+Switch the plan on only after 3.
 
 ### 3. Speed LoRAs (rented-host run in progress)
 

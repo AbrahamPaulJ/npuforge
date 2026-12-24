@@ -467,8 +467,8 @@ of adapter effect and broader adapter coverage remain outstanding.
   anonymous share for the scratch blocks cut writes about 6.6x over the first
   two thirds of the compile and ran faster, but **no such compile has finished
   yet**: three were stopped by the test's MemAvailable guard in the last phase,
-  which takes about 2 GB more, two vanished at about 460 s for an unknown
-  reason, and a smaller share wrote nearly as much as all
+  which takes about 2 GB more, two vanished at about 460 s (most likely adbd
+  restarting, which kills what adb shell started; inferred), and a smaller share wrote nearly as much as all
   files. The app therefore keeps the share off and still writes about 0.3 TB
   per SDXL conversion
   ([2026-12-01-heap-writes.md](../notes/2026-12-01-heap-writes.md)). The

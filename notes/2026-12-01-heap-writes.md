@@ -92,8 +92,13 @@ Measured findings:
    4.7 GB MemAvailable) disappeared together with their watchdog and left no
    exit record. logcat holds no lmkd kill, crash or signal for either; the
    compiler's last lines were QNN graph sequencing, and Samsung's per-process
-   swap had just moved 17.6 GB of address space of it (`am_nandswap`). Cause
-   unknown; not memory pressure in the a4000s2500 case.
+   swap had just moved 17.6 GB of address space of it (`am_nandswap`). Not
+   memory pressure in the a4000s2500 case. Most likely the test method
+   (inferred on 2026-12-24, no log of these runs proves it): both were started
+   from adb shell, and when Android restarts adbd (USB, network or screen-unlock
+   change) init kills adbd's whole process group, so compiler and watchdog die
+   together with no exit line and no lmkd entry. The same thing was seen on this
+   phone with other long shell runs. An in-app compile is not in that group.
 8. **A smaller share does not help.** a4000s2500 (4,000 MiB, slabs 2,500) wrote
    77.5 GB by 20k ticks, close to the file heap's rate (106.4 GB) and 8 times
    the 6,000/4,000 split's, because most long-lived small objects and the scratch
@@ -145,6 +150,9 @@ reason (the app run also had the copy and CLIP stages and other load before it).
   files, and a marker file turns the RAM share off for later compiles; so does an
   app death during such a compile (the attempt marker is still there at the next
   start). Unit tests: `HeapPlanTest`, `ProcIoTest`.
+- Added 2026-12-24, not compiled or run yet: `BuildConfig.HEAP_RAM_TEST`, on only
+  in a preview built with `-PheapRamTest=true` (docs/BUILD.md). It switches the
+  plan on, ignores both marker files and does not retry on files after a kill.
 
 ## Not measured
 

@@ -5,7 +5,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** [Converter.heapPlan] and [Converter.memoryFailure]: how much of the compiler heap stays in RAM. */
+/**
+ * How much of the compiler heap stays in RAM ([Converter.heapPlan]) and what happens after such a
+ * compile dies ([Converter.memoryFailure], [Converter.heapMarkers], [Converter.retryOnFiles]).
+ */
 class HeapPlanTest {
 
     private val none = Converter.HeapPlan(0, 0)
@@ -41,6 +44,44 @@ class HeapPlanTest {
     fun ramShareIsOffByDefault() {
         assertFalse(Converter.HEAP_RAM_SHARE)
         assertEquals(none, Converter.heapPlan(11_379_704L * 1024, isSdxl = true, component = "unet", disabled = false))
+    }
+
+    @Test
+    fun theDefaultBuildIsNotTheRamShareTest() {
+        // Only `assemblePreview -PheapRamTest=true` sets it (app/build.gradle.kts).
+        assertFalse(BuildConfig.HEAP_RAM_TEST)
+    }
+
+    @Test
+    fun testModeIgnoresTheMarkers() {
+        val ignored = Converter.HeapMarkers(disabled = false, recordDeath = false)
+        for (attemptLeft in listOf(false, true)) for (disabledBefore in listOf(false, true)) {
+            assertEquals(ignored, Converter.heapMarkers(testMode = true, attemptLeft, disabledBefore))
+        }
+    }
+
+    @Test
+    fun normalModeKeepsTheShareOffAfterACompileDiedWithTheApp() {
+        assertEquals(Converter.HeapMarkers(disabled = false, recordDeath = false),
+            Converter.heapMarkers(testMode = false, attemptLeft = false, disabledBefore = false))
+        assertEquals(Converter.HeapMarkers(disabled = true, recordDeath = true),
+            Converter.heapMarkers(testMode = false, attemptLeft = true, disabledBefore = false))
+        assertEquals(Converter.HeapMarkers(disabled = true, recordDeath = false),
+            Converter.heapMarkers(testMode = false, attemptLeft = false, disabledBefore = true))
+    }
+
+    @Test
+    fun aKilledCompileIsRetriedOnFilesExceptInTestMode() {
+        val share = Converter.HeapPlan(5_993, 4_015)
+        val killed = "libqnncontextgen.so failed (rc 137) SIGKILL (killed; not proof of OOM)"
+        assertTrue(Converter.retryOnFiles(testMode = false, share, killed, ""))
+        assertFalse(Converter.retryOnFiles(testMode = true, share, killed, ""))
+        assertFalse(Converter.retryOnFiles(testMode = true, share,
+            "libqnncontextgen.so failed (rc 134) SIGABRT (abort)", "terminate: std::bad_alloc"))
+        // Nothing to move to files, or not a memory failure.
+        assertFalse(Converter.retryOnFiles(testMode = false, none, killed, ""))
+        assertFalse(Converter.retryOnFiles(testMode = false, null, killed, ""))
+        assertFalse(Converter.retryOnFiles(testMode = false, share, "libqnncontextgen.so failed (rc 1)", ""))
     }
 
     @Test
