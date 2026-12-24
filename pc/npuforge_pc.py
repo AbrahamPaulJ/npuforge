@@ -52,18 +52,26 @@ TARGETS = [
     Target("v79", 79, 69, 8, chips="SM8750 (8 Elite)"),
     Target("v75", 75, 57, 8, chips="SM8650 (8 Gen 3)"),
     Target("v73", 73, 43, 8, chips="SM8550 (8 Gen 2)"),
-    Target("v73_2mb", 73, 68, 2, fp16=False, chips="SM8635 (8s Gen 3)", note="integer SD1.5 VAE; no SDXL"),
+    Target("v73_4mb", 73, 68, 4, fp16=False, chips="SM8635 (8s Gen 3)", note="integer SD1.5 VAE; no SDXL"),
+    Target("v73_2mb", 73, 68, 2, fp16=False, chips="any v73 (2 MB floor)", note="integer SD1.5 VAE; no SDXL"),
     Target("v73_nofp16", 73, 85, 8, fp16=False, chips="SM8735 (8s Gen 4)",
-           note="integer SD1.5 VAE; no SDXL; VTCM size assumed 8 MB (unmeasured)"),
+           note="integer SD1.5 VAE; no SDXL; VTCM 8 MB measured (--device_info)"),
     Target("v69", 69, 36, 8, chips="SM8450 / SM8475 (8 Gen 1 / 8+ Gen 1)", note="SD1.5 only"),
     # v68 has no fp16 HTP ops: the fp16 VAE failed to prepare (QNN_Convert, GroupNorm), 2026-12-01.
     Target("v68", 68, 30, 8, fp16=False, chips="SM8350 (888)",
            note="experimental, integer SD1.5 VAE; the app does not support v68"),
 ]
 
+# SoC models QAIRT 2.50's x86 compiler refuses FP16 for ("The SocModel doesn't support FP16"), as in
+# OldChip.NO_FP16_SOCS: SM8635, SM8735 (2026-12-01), SM7675, SM7635, SM7750 (2026-12-24, no phone
+# tried). The last three have no row above because their VTCM is unknown: name them with
+# custom:...,vtcm=<MB>. Without vtcm= a custom target asks for 8 MB, the default for any SoC.
+NO_FP16_SOCS = {68, 85, 70, 73, 86}
+
 
 def find_target(spec):
-    """A target id from TARGETS, or custom:arch=73,soc=43,vtcm=8[,fp16=0]."""
+    """A target id from TARGETS, or custom:arch=73,soc=43,vtcm=8[,fp16=0]. Without fp16=, a SoC in
+    NO_FP16_SOCS gets fp16 off and any other gets it on."""
     for t in TARGETS:
         if t.id == spec:
             return t
@@ -73,10 +81,19 @@ def find_target(spec):
             arch, soc, vtcm = int(kv["arch"]), int(kv["soc"]), int(kv.get("vtcm", "8"))
         except (KeyError, ValueError):
             raise Failure("a custom target needs arch=<int>,soc=<int>[,vtcm=<MB>][,fp16=0|1]")
-        fp16 = kv.get("fp16", "1") not in ("0", "false", "no")
+        fp16 = kv.get("fp16", "0" if soc in NO_FP16_SOCS else "1") not in ("0", "false", "no")
         return Target("v%d_soc%d" % (arch, soc) + ("" if vtcm == 8 else "_%dmb" % vtcm), arch, soc, vtcm, fp16,
                       chips="custom", note="custom target")
     raise Failure("unknown target %r; run `targets` for the list, or use custom:arch=..,soc=..,vtcm=.." % spec)
+
+
+def parse_targets(spec):
+    """--target's comma list. A comma followed by key= stays inside a custom spec, so
+    "custom:arch=73,soc=68,vtcm=4,v79" is two targets, not four broken ones."""
+    ts = [find_target(t.strip()) for t in re.split(r",(?![a-z0-9_]+=)", spec or "") if t.strip()]
+    if not ts:
+        raise Failure("no target given")
+    return ts
 
 
 # --------------------------------------------------------------------------- models
@@ -130,6 +147,17 @@ HF_HOSTS = ["https://huggingface.co", "https://hf-mirror.com"]
 
 class Failure(Exception):
     pass
+
+
+def fp16_rejected(log):
+    """Whether a compile log is QAIRT refusing an FP16 graph on a SoC without fp16. Its lines read
+    "validating node QNN_DATATYPE_FLOAT_32_converted_input_QNN_DATATYPE_FLOAT_16 failed" and
+    "got MODEL_GRAPH_OP_VALIDATION_ERROR" (an SM8735, npuforge 1.0.13); neither contains "validate",
+    which this check looked for up to 2026-12-24, so it never matched. Both words must be on one
+    line: the error replaces the generator's tail, so an info line naming a FLOAT_16 tensor beside
+    an unrelated validation line must not turn another failure into this one."""
+    return any("FLOAT_16" in line and ("VALIDATION_ERROR" in line or "validat" in line)
+               for line in log.splitlines())
 
 
 def log(msg):
@@ -321,8 +349,8 @@ def validate(kit, header, model, clip_dir):
     invalid = None
     for name in required:
         t = header.get(name)
-        if t and t.get("dtype") not in ("F16", "F32", "BF16") and invalid is None:
-            invalid = "%s has unsupported dtype %s; expected F16, F32 or BF16." % (name, t.get("dtype"))
+        if t and t.get("dtype") not in ("F16", "F32", "BF16", "F64") and invalid is None:
+            invalid = "%s has unsupported dtype %s; expected F16, F32, BF16 or F64." % (name, t.get("dtype"))
     manifests = [os.path.join(clip_dir, "clip_requirements.json")]
     if not model.is_sdxl:
         manifests += [os.path.join(model.components_dir, c, "requirements.json") for c in ("vae_encoder", "vae_decoder")]
@@ -336,7 +364,7 @@ def validate(kit, header, model, clip_dir):
                 continue
             if list(t.get("shape") or []) != list(r["shape"]) and invalid is None:
                 invalid = "%s has shape %s; expected %s." % (r["name"], t.get("shape"), r["shape"])
-            elif t.get("dtype") not in r["dtypes"] and invalid is None:
+            elif t.get("dtype") not in r["dtypes"] and t.get("dtype") != "F64" and invalid is None:
                 invalid = "%s has unsupported dtype %s; expected %s." % (r["name"], t.get("dtype"), r["dtypes"])
     missing = [n for n in dict.fromkeys(req) if n not in names]
     if unet_n == 0 and any(k.startswith(("down_blocks.", "mid_block.")) for k in names):
@@ -448,7 +476,7 @@ class Job:
                  "--config_file", backend, "--log_level", "info"],
                 env=self.kit.qairt_env({"GRAPHREC_FILE": recording}), logf=self.logf, label="compile")
         except Failure as e:
-            if "FLOAT_16" in str(e) and "validate" in str(e):
+            if fp16_rejected(str(e)):
                 raise Failure("QAIRT reports no fp16 support for %s (SoC model %d), which the %s graph needs."
                               % (target.id, target.soc, component))
             raise
@@ -685,9 +713,7 @@ def sdxl_vae(job, kit, cache, target):
 
 def convert(args):
     kit = Kit(args.kit)
-    targets = [find_target(t.strip()) for t in args.target.split(",") if t.strip()]
-    if not targets:
-        raise Failure("no target given")
+    targets = parse_targets(args.target)
     ckpt = os.path.abspath(args.checkpoint)
     header = read_header(ckpt)
     p = plan(args, kit, header)

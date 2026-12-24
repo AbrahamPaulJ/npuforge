@@ -23,9 +23,9 @@ text-encoder LoRA merging, refusal of pre-v69 chips, folder export, LoRA
 default 1.0 with a speed-LoRA `config.json`, free-storage gates for
 storage-backed compiles, and the PC conversion kit (`pc/`, [docs/PC.md](docs/PC.md)).
 Most of it is now phone-measured on the S25 Ultra (numbers below); what is not
-is listed under "Untested". The test app on the phone is the
-`com.abrah.npuforge.preview` build of `0169258`; the signed release app was
-not touched.
+is listed under "Untested". The phone has both the signed 1.0.13 and the
+`com.abrah.npuforge.preview` build of `0169258` (heap RAM share off). Nightmare
+Mobile 1.6.362 is installed there, untouched by this session's tests.
 
 ## Numbers (phone: S25 Ultra, SM8750, v79; Nightmare Mobile 1.6.359)
 
@@ -38,8 +38,10 @@ not touched.
 | SDXL grey dots | Mr.J's decoder 2 to 16 dot blobs per portrait; phone-built decoder none | same §2.2 |
 | SDXL storage heap peaks | UNet 12,640 MiB, VAE decoder 7,077 MiB, encoder 3,948 MiB | same §2.1 |
 | SD1.5 extra sizes | compiles 341.8 / 339.4 s vs 173.9 s main; peak +39 % (512x768) / +27 %; renders 5.3 to 5.6 s | notes/2026-12-01-phone-tests-2.md A |
-| SD1.5 231-token patch | compiled 164.6 s, +1 % memory, 3.2 MB; not readable by Nightmare yet | same |
+| SD1.5 231-token patch | compiled 164.6 s, +1 % memory, 3.2 MB; renders in Nightmare 1.6.364+ (164 vs 143-149 ms a step) | same; docs/LIMITS.md |
 | Anima DiT part1, shell compile | 512 px: 691 s; 1024 px: stopped after 42 min, 637 GB written | same B |
+| Anima DiT part1 at 512x768, shell compile | stopped at about 20 min; 90.6 GB written by 320 s (about 280 MB/s) | notes/2026-12-01-anima-512x768.md |
+| Anima 1024 in Nightmare 1.6.362, Euler 10 steps | ggml 3.6 to 3.9 s/step; AnimaForge 2.50 FP16 v75 4.6 to 4.9; official 2.28 7.6 to 8.0 | notes/2026-12-02-animaforge-in-nightmare.md |
 
 Simulator-only results that matter for decisions: per-channel FC weights
 (`pcb`) +1.9 dB at no cost, int16 3x3 convs +5.8 to 6.6 dB for +541 MB
@@ -47,11 +49,15 @@ Simulator-only results that matter for decisions: per-channel FC weights
 run-time path feeds 70 to 92 % of them ([docs/LIMITS.md](docs/LIMITS.md) §LoRA
 behavior).
 
-## In progress elsewhere (other sessions; do not restart)
+## In progress elsewhere
 
-- **Speed-LoRA rented-host run** (ablation, Swap LoRA path and baked DMD2 in the
-  simulator), notes/2026-12-01-speed-loras.md §8.
-
+Nothing was running on 2026-12-02: no agents, no rented boxes. Nothing is owed
+by Nightmare: both items it owed for full npuforge support landed that day.
+Nightmare Mobile 1.6.364 renders npuforge's 231-token SD1.5 patch at 512x512
+(docs/LIMITS.md §SD1.5 extra sizes), and it feeds the Swap graph's run-time
+LoRA inputs exactly as packed (750 of 750 targets, 10.7 dB from no LoRA;
+notes/2026-12-01-speed-loras.md §9g). README, LIMITS and the app's
+`extra_sizes_note` say so; the string ships with the next app release.
 
 MOSS-Image on QNN was studied on a host and stopped (no port; 8.5 GB for 42
 int8 blocks at 1024, 61 min to compile one block): notes/2026-12-01-moss-qnn-blocks.md.
@@ -59,15 +65,16 @@ int8 blocks at 1024, 61 min to compile one block): notes/2026-12-01-moss-qnn-blo
 ## Next step
 
 An SDXL UNet compile writes about 300 GB to flash with the all-files heap
-(app 309.7 GB in 36.6 min; shell 300.2 GB in 1,196 s). The uncommitted change
-on `sdxl-swap` adds an anonymous share to the heap (`QNN_COMPILER_HEAP_ANON_MIB`)
-and a plan for it in `Converter.heapPlan`, **switched off** because no compile
-with it finished (about 6.6x fewer writes through two thirds of the compile,
-then stopped by the shell guard or vanished at about 460 s;
-[notes/2026-12-01-heap-writes.md](notes/2026-12-01-heap-writes.md)), plus bytes
-written per tool in the conversion report. Not yet done: one in-app SDXL
-conversion with the installed preview to read those "Storage I/O" lines
-(ROADMAP §2).
+(app 309.7 GB in 36.6 min; shell 300.2 GB in 1,196 s). Since 1.0.13 the heap can
+keep an anonymous share (`QNN_COMPILER_HEAP_ANON_MIB`) and `Converter.heapPlan`
+has a plan for it, **switched off** because no compile with it finished (about
+6.6x fewer writes through two thirds of the compile, then stopped by the shell
+guard, or gone at about 460 s, most likely with an adbd restart;
+[notes/2026-12-01-heap-writes.md](notes/2026-12-01-heap-writes.md)). Next, on the
+phone: one in-app SDXL conversion with a normal build (read the "Storage I/O"
+lines, keep its `unet.bin`), then the same one with the test build
+`assemblePreview -PheapRamTest=true` (never shared), and count the differing
+bytes. Steps: ROADMAP §2. The test switch (2026-12-24) is not compiled or run yet.
 Released in the order in [ROADMAP.md](ROADMAP.md) §1: Nightmare
 1.6.362 (published 2026-12-02, carries the few-step sampler fix), then npuforge 1.0.13 (published 2026-12-02).
 
@@ -93,7 +100,12 @@ Released in the order in [ROADMAP.md](ROADMAP.md) §1: Nightmare
 - **The SDXL Swap UNet under box64 on the S25**: it hung the phone after
   27 min. Shell compiles must raise their own `oom_score_adj` (800) and stop on
   swap growth, not only on MemAvailable.
-- **Anima 1024 on the phone** with the storage-backed heap: 637 GB of writes.
+- **Anima on the phone** with the storage-backed heap, any size Nightmare would
+  use: 1024 wrote 637 GB in 42 min; 512x768 90.6 GB by 320 s. The user skipped
+  512x768 (2026-12-02). A phone shell's `$(( ))` is 32-bit: compare byte
+  counters in MB with awk, or a write cap never fires.
+- **QNN Anima for speed on the S25**: ggml is faster at 1024 than both the
+  official and the AnimaForge pack (ROADMAP §5).
 - **Float32 graph I/O on chips without FP16**: any float32 boundary adds a
   Convert the SoC 85 validator rejects. Use uint16 I/O.
 - **The direct 512x768 graph**: 13 dB worse on the simulator; the shipped one

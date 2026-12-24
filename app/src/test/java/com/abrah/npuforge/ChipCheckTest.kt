@@ -43,8 +43,9 @@ class ChipCheckTest {
 
     @Test
     fun chipsThisBuildDoesNotKnowStayAllowed() {
-        // 7 Gen 1 / 7+ Gen 2 (v69 per QAIRT, not in archOf), a 7s Gen 3, non-Qualcomm ids, blank.
-        for (id in listOf("SM7450", "SM7475", "SM7550", "SM4450", "MT6989", "Tensor G4", "", "unknown")) {
+        // 7 Gen 1 / 7+ Gen 2 (v69 per QAIRT, not in archOf), 7 Gen 3, three chips without
+        // FP16 (SD1.5 through the integer VAE, OldChipTest), non-Qualcomm ids, blank.
+        for (id in listOf("SM7450", "SM7475", "SM7550", "SM7635", "SM7675", "SM7750", "SM4450", "MT6989", "Tensor G4", "", "unknown")) {
             assertNull(id, OldChip.unsupportedChip(id))
         }
     }

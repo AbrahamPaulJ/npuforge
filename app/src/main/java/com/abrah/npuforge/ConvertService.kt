@@ -88,7 +88,7 @@ class ConvertService : Service() {
          */
         const val EXTRA_SWAP_FEATURES = "swap_features"
         /**
-         * Build for an older chip ([OldChip.Target.id], e.g. `v73_2mb`); absent = this phone's own
+         * Build for an older chip ([OldChip.Target.id], e.g. `v73_4mb`); absent = this phone's own
          * arch. A plain string so `adb shell am --es` can drive it.
          */
         const val EXTRA_TARGET = "htp_target"
@@ -293,6 +293,11 @@ class ConvertService : Service() {
                         try {
                             // The VAE build compiles on this phone's NPU too ([chipRefusal]).
                             chipRefusal()?.let { throw Converter.Failure(it) }
+                            // Its graphs are FP16: refused on a phone without FP16 before the
+                            // download (OldChip.phoneTakesSdxl).
+                            if (!OldChip.phoneTakesSdxl(Build.SOC_MODEL)) {
+                                throw Converter.Failure(getString(R.string.sdxl_no_fp16, Build.SOC_MODEL))
+                            }
                             val diagnostic = ConversionReport(this@ConvertService, "SDXL VAE")
                             report = diagnostic
                             SdxlVae.ensure(
@@ -455,6 +460,12 @@ class ConvertService : Service() {
                     // Before anything is copied: a chip known to be too old fails only at the first
                     // compile, after the import and weight stages (an SM8350, 2026-11-30).
                     chipRefusal()?.let { throw Converter.Failure(it) }
+                    // The same for SDXL on a phone without FP16: its VAE would fail only after the
+                    // checkpoint copy, the CLIPs and the VAE download (OldChip.phoneTakesSdxl).
+                    // targetId, not target: an unknown target id keeps its own message below.
+                    if (model.isSdxl && targetId == null && !OldChip.phoneTakesSdxl(Build.SOC_MODEL)) {
+                        throw Converter.Failure(getString(R.string.sdxl_no_fp16, Build.SOC_MODEL))
+                    }
                     work.deleteRecursively()
                     work.mkdirs()
                     diagnostic.record("Conversion workspace: ${work.absolutePath}")
@@ -589,7 +600,7 @@ class ConvertService : Service() {
                             val componentWork = File(work, component).apply { mkdirs() }
                             step++
                             post(getString(weightsStage))
-                            // Integer VAE for a SoC without FP16 (SM8735, SM8635, the v73 2 MB target).
+                            // Integer VAE for a SoC without FP16 (OldChip.integerVae).
                             val vaeDirectory = OldChip.vaeTemplateDirectory(
                                 model.componentDirectory, component, target, Build.SOC_MODEL,
                             )

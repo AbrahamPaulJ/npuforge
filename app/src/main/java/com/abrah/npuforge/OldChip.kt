@@ -36,7 +36,13 @@ object OldChip {
 
     /**
      * A target chip family. [socModel] is QNN's SoC model number (QnnTypes.h), [vtcmMb] the
-     * graph VTCM size. "v73, 2 MB" is the Snapdragon 8s Gen 3 (SM8635), whose HTP has 2 MB VTCM.
+     * graph VTCM size. "v73, 4 MB" is the Snapdragon 8s Gen 3 (SM8635), whose HTP has 4 MB VTCM:
+     * the DiT engine's HTP session on a tester's SM8635 reported 4 MB (2026-12-22), and Nightmare
+     * lists the chip in SOC_HAS_4MB_VTCM (1.6.387). The 2 MB that npuforge gave this chip until
+     * 2026-12-24 was Nightmare 1.6.272's FLOOR_VTCM_MB, which it applied because the SM8635 was in
+     * none of its VTCM tables then: an assumed floor, not a measurement. [V73_2MB] stays as the
+     * smallest v73 build: a context may ask for less VTCM than the chip has, but a 2 MB tiling
+     * compiles about 3.5x slower and its contexts are bigger (docs/LIMITS.md).
      *
      * [fp16]: whether QAIRT's compiler accepts FP16 operations for that SoC. For SoC model 68
      * (SM8635) the x86 compiler rejects the FP16 VAE graphs' float32 to float16 Convert node
@@ -44,11 +50,13 @@ object OldChip {
      * the phone compiler does on SM8735 (docs/LIMITS.md). An SD1.5 export for such a target uses
      * the integer VAE templates ([integerVae]); the SD1.5 UNet template and both
      * integer VAE graphs compile for SoC 68 at 2 MB VTCM (host x86 generator, 2026-12-01,
-     * notes/2026-12-01-integer-vae.md). SDXL has no integer VAE, so [allowsSdxl] stays false.
+     * notes/2026-12-01-integer-vae.md); 4 MB is not compiled yet. SDXL has no integer VAE, so
+     * [allowsSdxl] stays false.
      */
     enum class Target(val id: String, val arch: Int, val socModel: Int, val vtcmMb: Int, val fp16: Boolean = true) {
         V75("v75", 75, 57, 8),
         V73("v73", 73, 43, 8),
+        V73_4MB("v73_4mb", 73, 68, 4, fp16 = false),
         V73_2MB("v73_2mb", 73, 68, 2, fp16 = false),
         V69("v69", 69, 36, 8);
 
@@ -57,6 +65,7 @@ object OldChip {
             get() = when (this) {
                 V75 -> R.string.build_for_v75
                 V73 -> R.string.build_for_v73
+                V73_4MB -> R.string.build_for_v73_4mb
                 V73_2MB -> R.string.build_for_v73_2mb
                 V69 -> R.string.build_for_v69
             }
@@ -143,13 +152,32 @@ object OldChip {
 
     /**
      * Phones whose HTP has no FP16 (QAIRT: "The SocModel doesn't support FP16"): SM8735 (8s Gen 4,
-     * SoC model 85) and SM8635 (8s Gen 3, 68). Measured offline with QAIRT 2.50's x86 compiler,
-     * 2026-12-01; their own SD1.5 exports use the integer VAE.
+     * SoC model 85), SM8635 (8s Gen 3, 68), SM7635 (7s Gen 3, 73), SM7675 (7+ Gen 3, 70) and
+     * SM7750 (7 Gen 4, 86). Measured offline with QAIRT 2.50's x86 compiler: the first two on
+     * 2026-12-01, the 7-series on 2026-12-24 with the app's FP16 SD1.5 VAE, which the same run
+     * compiled for SM8550. That is the compiler's chip table: no 7-series phone has been tried.
+     * Their own SD1.5 exports use the integer VAE; SDXL is refused ([phoneTakesSdxl]).
      */
-    private val NO_FP16_SOCS = setOf("SM8735", "SM8635")
+    private val NO_FP16_SOCS = setOf("SM8735", "SM8635", "SM7635", "SM7675", "SM7750")
 
     /** Whether the HTP of the phone with this `Build.SOC_MODEL` executes FP16. */
-    fun hasFp16(socModel: String): Boolean = socModel !in NO_FP16_SOCS
+    fun hasFp16(socModel: String): Boolean = socModel.trim().uppercase() !in NO_FP16_SOCS
+
+    /**
+     * Whether an SDXL conversion for this phone itself (no [Target]) can run on the phone with this
+     * `Build.SOC_MODEL`. Its VAE ([SdxlVae]) is an FP16 graph compiled on the phone, and QAIRT
+     * rejects it on a HTP without FP16 at graph compose ("QNN_DATATYPE_FLOAT_32_converted_input_
+     * QNN_DATATYPE_FLOAT_16 ... MODEL_GRAPH_OP_VALIDATION_ERROR", an SM8735 in 1.0.13), after the
+     * checkpoint copy, the CLIPs and the 335 MB VAE download.
+     *
+     * ⚠ An SDXL VAE zip imported in the Utility tab does not lift this (it did in the first version,
+     * 2026-12-24): an FP16 VAE context cannot run on such a chip, and the plain SDXL UNet is refused
+     * there too, for its float32 inputs and outputs. Only SDXL Swap with an integer VAE could work,
+     * and the import keeps two files without reading their tensor types, so the app cannot tell an
+     * integer VAE from an FP16 one. Unknown SoCs stay allowed, as in [unsupportedChip]. The 8 Gen 1
+     * refusal is a separate check.
+     */
+    fun phoneTakesSdxl(socModel: String): Boolean = hasFp16(socModel)
 
     /**
      * Whether an SD1.5 export uses the integer VAE templates (`components_sd15/vae_encoder_int`,
@@ -233,16 +261,29 @@ object OldChip {
      * with the device's arch and SoC model and the graph's VTCM size replaced.
      */
     fun targetConfig(template: String, target: Target): String {
-        fun swap(text: String, key: String, value: String, quoted: Boolean): String {
-            val re = Regex("(\"$key\"\\s*:\\s*)" + if (quoted) "\"[^\"]*\"" else "[0-9.]+")
-            require(re.containsMatchIn(text)) { "htp_config has no $key" }
-            return re.replace(text) { it.groupValues[1] + if (quoted) "\"$value\"" else value }
-        }
         var out = swap(template, "dsp_arch", "v${target.arch}", quoted = true)
         out = swap(out, "soc_model", target.socModel.toString(), quoted = false)
         out = swap(out, "vtcm_mb", target.vtcmMb.toString(), quoted = false)
         return out
     }
+
+    /**
+     * The graph VTCM, in MB, of a phone's OWN conversion where the template configs' 8 MB is too
+     * much, by `Build.SOC_MODEL`; null keeps the config as it is. SM8635 (8s Gen 3): 4 MB, see
+     * [Target]. It refuses an 8 MB context ("vtcm size 8388608 unsupported", err 0x138d, field
+     * log). SM8735 (8s Gen 4) has 8 MB (Nightmare's DeviceProbe, measured with --device_info).
+     *
+     * ⚠ The VTCM of SM7635, SM7675 and SM7750 is unknown, so they are not listed and keep the
+     * templates' 8 MB, the default for every chip. If one has less, its compile or its context is
+     * refused as on the SM8635: add its size here once a phone has reported it. Their HTP arch is
+     * not in [archOf] either, so they are offered no older-chip targets.
+     */
+    private val OWN_VTCM_MB = mapOf("SM8635" to 4)
+
+    fun ownVtcmMb(socModel: String): Int? = OWN_VTCM_MB[socModel.trim().uppercase()]
+
+    /** [config] (an `htp_config.json`) with its graph VTCM size set to [mb]. */
+    fun withVtcm(config: String, mb: Int): String = swap(config, "vtcm_mb", mb.toString(), quoted = false)
 
     /** Recorder command: the ARM template lib in, the recording out. */
     fun recordCommand(libDir: File, modelLib: File, recording: File): List<String> =
@@ -380,4 +421,11 @@ object OldChip {
         }
         return md.digest().joinToString("") { "%02x".format(it) }
     }
+}
+
+/** Replaces the value of [key] in an `htp_config.json` text; it must be there. */
+private fun swap(text: String, key: String, value: String, quoted: Boolean): String {
+    val re = Regex("(\"$key\"\\s*:\\s*)" + if (quoted) "\"[^\"]*\"" else "[0-9.]+")
+    require(re.containsMatchIn(text)) { "htp_config has no $key" }
+    return re.replace(text) { it.groupValues[1] + if (quoted) "\"$value\"" else value }
 }

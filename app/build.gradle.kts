@@ -29,6 +29,9 @@ android {
         // Qualcomm's device compiler and HTP runtime are arm64-only.
         //noinspection ChromeOsAbiSupport
         ndk { abiFilters += "arm64-v8a" }
+        // The SDXL compile with part of the compiler heap in RAM (Converter.stageCompile, ROADMAP.md
+        // section 2). Only the preview build type can turn it on, and only when asked to.
+        buildConfigField("boolean", "HEAP_RAM_TEST", "false")
     }
 
     releaseSigningProperties?.let { properties ->
@@ -63,6 +66,12 @@ android {
             applicationIdSuffix = ".preview"
             versionNameSuffix = "-preview"
             matchingFallbacks += "release"
+            // ⚠ Our own test phone only, never an APK to share: `assemblePreview -PheapRamTest=true`.
+            // Any value but true or false stops the build. After initWith, which copies release's fields.
+            val heapRamTest = providers.gradleProperty("heapRamTest").getOrElse("false").toBooleanStrict()
+            buildConfigField("boolean", "HEAP_RAM_TEST", heapRamTest.toString())
+            // Same APK path and application id as a preview to share: the version is what tells them apart.
+            if (heapRamTest) versionNameSuffix = "-preview-heaptest"
         }
     }
 
@@ -70,7 +79,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
     packaging {
         jniLibs {

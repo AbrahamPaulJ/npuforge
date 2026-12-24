@@ -313,6 +313,10 @@ private fun ConvertScreen() {
     // A chip known to be older than conversion supports (OldChip.unsupportedChip): said up front,
     // and Convert stays disabled. The service refuses again for starts that skip this screen.
     val chipRefusal = remember { OldChip.unsupportedChip(Build.SOC_MODEL) }
+    // SDXL for this phone itself on a chip without FP16 (OldChip.phoneTakesSdxl): said up front, and
+    // Convert stays disabled, so the VAE download prompt is never reached.
+    val sdxlRefusal = report?.model?.isSdxl == true && buildTarget == null &&
+        !OldChip.phoneTakesSdxl(Build.SOC_MODEL)
     // Export as a zip (default) or as a folder of the same files (Converter.ExportFormat). Kept
     // across checkpoints.
     var exportFormatId by rememberSaveable { mutableStateOf(Converter.ExportFormat.ZIP.id) }
@@ -675,6 +679,13 @@ private fun ConvertScreen() {
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+                if (sdxlRefusal) {
+                    Text(
+                        stringResource(R.string.sdxl_no_fp16, Build.SOC_MODEL),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
 
                 Button(
                     onClick = { picker.launch("*/*") },
@@ -1009,6 +1020,15 @@ private fun ConvertScreen() {
                         )
                     }
 
+                    val canConvert = report?.convertible == true && chipRefusal == null && !sdxlRefusal
+                    if (CheckpointInfo.suggestsPcKit(report?.model, canConvert)) {
+                        Text(
+                            stringResource(R.string.sdxl_pc_kit_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
                     Button(
                         onClick = {
                             // Not yet built on this phone (or only an older build's downloaded contexts).
@@ -1027,7 +1047,7 @@ private fun ConvertScreen() {
                                 startConversion()
                             }
                         },
-                        enabled = nameError == null && report?.convertible == true && chipRefusal == null,
+                        enabled = nameError == null && canConvert,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
                     ) {

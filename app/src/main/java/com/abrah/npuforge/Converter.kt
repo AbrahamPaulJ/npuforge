@@ -648,10 +648,11 @@ object Converter {
      * the last phase takes about 2 GB outside the heap (seen in the all-files run too), so the output
      * has not been compared with the all-files heap's. A smaller share (4,000 MiB, 2,500 for slabs)
      * wrote more (95 GB by 460 s) and vanished at 460 s without an exit record, as one 6,000 MiB run
-     * did. So [HEAP_RAM_SHARE] is OFF: every compile keeps the whole heap on files, as before this
-     * change. The plan, the kill fallback (below) and the environment variables stay for the next
-     * measurement. Other phone sizes are scaled from that one phone (the reserve left for Android
-     * and apps), not measured.
+     * did: most likely adbd restarting, which kills every process started from adb shell (inferred;
+     * a compile started by the app is not in that group). So [HEAP_RAM_SHARE] is OFF: every compile
+     * keeps the whole heap on files, as before this change. The next measurement is an in-app compile
+     * with a build made for it (`BuildConfig.HEAP_RAM_TEST`, docs/BUILD.md). Other phone sizes are
+     * scaled from that one phone (the reserve left for Android and apps), not measured.
      * [disabled]: a compile with a RAM share died with the app before (see [stageCompile]); keep
      * every byte on files from then on.
      */
@@ -681,6 +682,33 @@ object Converter {
     internal fun memoryFailure(message: String, log: String): Boolean =
         "(rc 137)" in message ||
             ("(rc 134)" in message && ("bad_alloc" in log || "allocation failed" in log))
+
+    /**
+     * What the marker files mean for the next compile. [disabled]: the RAM share stays off.
+     * [recordDeath]: the last compile with a share died with the app, so the disabled marker is
+     * written and the attempt marker removed.
+     */
+    internal data class HeapMarkers(val disabled: Boolean, val recordDeath: Boolean)
+
+    /** [testMode] (`BuildConfig.HEAP_RAM_TEST`) ignores both markers: an earlier failed test must not end the next one. */
+    internal fun heapMarkers(testMode: Boolean, attemptLeft: Boolean, disabledBefore: Boolean): HeapMarkers =
+        if (testMode) HeapMarkers(disabled = false, recordDeath = false)
+        else HeapMarkers(disabled = disabledBefore || attemptLeft, recordDeath = attemptLeft)
+
+    /**
+     * The [heapPlan] that [stageCompile] uses: the RAM share is on with [HEAP_RAM_SHARE] or in
+     * [testMode], unless [markers] keep it off.
+     */
+    internal fun compileHeapPlan(
+        testMode: Boolean, totalMemBytes: Long, isSdxl: Boolean, component: String, markers: HeapMarkers,
+    ): HeapPlan = heapPlan(totalMemBytes, isSdxl, component, markers.disabled, enabled = HEAP_RAM_SHARE || testMode)
+
+    /**
+     * Whether a failed compile runs once more with the whole heap on files. Never in [testMode]: the
+     * failure is what the test is for, and the retry would write another 0.3 TB to flash.
+     */
+    internal fun retryOnFiles(testMode: Boolean, plan: HeapPlan?, message: String, log: String): Boolean =
+        !testMode && plan != null && plan.anonymousMib > 0 && memoryFailure(message, log)
 
     suspend fun stageCompile(
         context: Context,
@@ -722,7 +750,13 @@ object Converter {
 
         // ⚠ absolute on-device path, see the class comment
         val socConfig = File(tpl, "htp_config_${socTier()}.json")
-        val cfg = if (socConfig.isFile) socConfig else File(tpl, "htp_config.json")
+        val picked = if (socConfig.isFile) socConfig else File(tpl, "htp_config.json")
+        // Every template config asks 8 MB of VTCM; an SM8635 has 4 MB and refuses an 8 MB context
+        // ("vtcm size 8388608 unsupported", OldChip.ownVtcmMb). Rewritten before each compile, which
+        // is safe because compiles run one after another.
+        val cfg = OldChip.ownVtcmMb(Build.SOC_MODEL)?.let { mb ->
+            File(work, "htp_config_own.json").apply { writeText(OldChip.withVtcm(picked.readText(), mb)) }
+        } ?: picked
         report.record("QNN graph configuration (${cfg.name}): ${cfg.readText()}")
         val backend = File(work, "htp_backend.json")
         backend.writeText(
@@ -732,14 +766,21 @@ object Converter {
         )
 
         val heap = model.isSdxl || (component.startsWith("unet") && isLowRam(context))
+        val testMode = BuildConfig.HEAP_RAM_TEST
         val attempt = heapAttemptMarker(context)
         val disabled = heapRamDisabledMarker(context)
-        if (attempt.exists()) {
+        val markers = heapMarkers(testMode, attempt.exists(), disabled.exists())
+        if (markers.recordDeath) {
             disabled.writeText("a compile with part of the heap in RAM did not finish\n")
             attempt.delete()
         }
-        var plan = if (heap) heapPlan(totalMem(context), model.isSdxl, component, disabled.exists()) else null
-        if (plan != null) report.record("Compiler heap plan for $component: $plan (RAM share disabled=${disabled.exists()})")
+        var plan = if (heap) {
+            compileHeapPlan(testMode, totalMem(context), model.isSdxl, component, markers)
+        } else null
+        if (plan != null) {
+            report.record("Compiler heap plan for $component: $plan (RAM share disabled=${markers.disabled})" +
+                if (testMode) "; HEAP_RAM_TEST build: markers ignored, no retry on files" else "")
+        }
         if (heap) {
             val need = heapStorageNeed(model.isSdxl, component)
             if (work.usableSpace < need) {
@@ -752,11 +793,16 @@ object Converter {
         }
         try {
             try {
-                if (plan != null && plan.anonymousMib > 0) attempt.writeText(component)
+                if (!testMode && plan != null && plan.anonymousMib > 0) attempt.writeText(component)
                 compileOnce(exe, tpl, modelLib, libs, outDir, component, backend, plan, work, dspLibs, pack, tplDrop,
                     report, onLine)
             } catch (e: Failure) {
-                if (plan == null || plan.anonymousMib == 0L || !memoryFailure(e.message.orEmpty(), e.log)) throw e
+                if (!retryOnFiles(testMode, plan, e.message.orEmpty(), e.log)) {
+                    if (testMode && plan != null && plan.anonymousMib > 0) {
+                        report.record("HEAP_RAM_TEST: compile with $plan failed (${e.message}); not retried")
+                    }
+                    throw e
+                }
                 // Killed or out of memory with part of the heap in RAM: once more with all of it on
                 // files (the measured, slower path), and the same for every later compile.
                 report.record("Compile with $plan failed (${e.message}); retrying with the whole heap on files")
@@ -766,14 +812,15 @@ object Converter {
                 compileOnce(exe, tpl, modelLib, libs, outDir, component, backend, plan, work, dspLibs, pack, tplDrop,
                     report, onLine)
             } finally {
-                attempt.delete()
+                if (!testMode) attempt.delete()
             }
         } catch (e: Failure) {
             // ⚠ SM8735 (8s Gen 4) is v73 without fp16 execution, and the FP16 VAE graphs
             // fail there: the device rejects their float32 -> float16 conversion node while
             // composing the graph (September 2026 reports). SD1.5 now takes the integer VAE on
-            // such a phone ([OldChip.integerVae]), so this is reached only by an unknown fp16-less SoC.
-            // The SDXL VAE graphs are FP16 too (SdxlVae), so SDXL stops at the same place.
+            // such a phone ([OldChip.integerVae]), and SDXL is refused before any download or build on a
+            // known one ([OldChip.phoneTakesSdxl]; its VAE graphs are FP16 too, SdxlVae). So this is
+            // reached only by a fp16-less SoC that [OldChip.hasFp16] does not list.
             if ("FLOAT_16" in e.log && "VALIDATION_ERROR" in e.log) {
                 val family = if (model.isSdxl) "SDXL" else "SD1.5"
                 throw Failure(

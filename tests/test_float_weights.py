@@ -22,14 +22,15 @@ class FloatWeightsTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.directory.cleanup()
 
-    def convert(self, values, shape, dtype, rule, dims, perm, truncate=0):
+    def convert(self, values, shape, dtype, rule, dims, perm, truncate=0, axis=None):
         if dtype == "BF16":
             words = [struct.unpack("<I", struct.pack("<f", value))[0] for value in values]
             self.assertTrue(all(word & 0xffff == 0 for word in words),
                             "BF16 test values must be exactly representable")
             data = struct.pack("<" + "H" * len(words), *(word >> 16 for word in words))
         else:
-            data = struct.pack("<" + ("e" if dtype == "F16" else "f") * len(values), *values)
+            code = {"F16": "e", "F32": "f", "F64": "d"}[dtype]
+            data = struct.pack("<" + code * len(values), *values)
         header = json.dumps({"first_stage_model.weight": {
             "dtype": dtype, "shape": shape, "data_offsets": [0, len(data)]}}).encode()
         checkpoint = self.work / "input.safetensors"
@@ -37,9 +38,11 @@ class FloatWeightsTest(unittest.TestCase):
         if truncate:
             checkpoint.write_bytes(checkpoint.read_bytes()[:-truncate])
         recipe = self.work / "recipe.json"
-        recipe.write_text(json.dumps({"entries": [{
-            "binvar": "vae_weight", "source": "first_stage_model.weight",
-            "rule": rule, "dims": dims, "perm": perm}]}))
+        entry = {"binvar": "vae_weight", "source": "first_stage_model.weight",
+                 "rule": rule, "dims": dims, "perm": perm}
+        if axis is not None:
+            entry["axis"] = axis
+        recipe.write_text(json.dumps({"entries": [entry]}))
         subprocess.run(["python3", str(ROOT / "tools/tpl_recipe_bin.py"),
                         str(recipe), str(self.work / "recipe.bin")], check=True,
                        capture_output=True)
@@ -96,6 +99,40 @@ class FloatWeightsTest(unittest.TestCase):
                                                  [1, 2, 2, 2], [2, 3, 1, 0])
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(actual, reference)
+
+    def test_f64_reads_as_nearest_f32_for_both_output_precisions(self):
+        # CivitAI SD1.5 files can mix in F64 tensors: each value is rounded to the
+        # nearest float32 first, so the pack equals one made from F32 storage.
+        values = [0.1, 1 + 2**-30, 65504.0, -3.0e-8]
+        narrowed = [struct.unpack("<f", struct.pack("<f", value))[0] for value in values]
+        self.assertNotEqual(narrowed, values, "the fixture must need rounding")
+        for output in ("float16", "float32"):
+            with self.subTest(output=output):
+                result, actual = self.convert(values, [len(values)], "F64", output,
+                                              [len(values)], [0])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("1 F64 tensors read as float32", result.stderr)
+                result, reference = self.convert(narrowed, [len(values)], "F32", output,
+                                                 [len(values)], [0])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(actual, reference)
+
+    def test_f64_beyond_float32_range_fails_as_non_finite(self):
+        edge = 2.0**128 - 2.0**103  # halfway from the largest float32 to 2**128: rounds to inf
+        for value in (1e300, edge, -edge):
+            with self.subTest(value=value):
+                result, _ = self.convert([value], [1], "F64", "float32", [1], [0])
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("non-finite", result.stderr)
+        # The int8 rule (UNet weights) has no non-finite check of its own: the F64
+        # read itself must refuse, or the inf would be quantized silently.
+        result, _ = self.convert([1.0, 1e300], [2], "F64", "i8_axis", [2], [0], axis=0)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("beyond float32 range", result.stderr)
+        below = edge - 2.0**75  # the next double down rounds to the largest float32
+        result, actual = self.convert([below, -below], [2], "F64", "float32", [2], [0])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(actual, struct.pack("<2I", 0x7f7fffff, 0xff7fffff))
 
     def test_attention_squeezes_only_trailing_singletons(self):
         values = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]

@@ -37,7 +37,7 @@
     <string name="stage_compile_long_prompt">正在编译 231 token 长提示词模型…</string>
     <string name="extra_sizes_label">额外尺寸与长提示词</string>
     <string name="long_prompt_chip">231 token 提示词</string>
-    <string name="extra_sizes_note">每个选项都会在主模型之后再编译一个模型，耗时与主模型相当或更长，并让导出文件增加 3 到 8 MB。Nightmare Mobile 可直接使用额外尺寸；231 token 提示词需要生成应用支持，Nightmare Mobile 目前尚不支持。</string>
+    <string name="extra_sizes_note">每个选项都会在主模型之后再编译一个模型，耗时与主模型相当或更长，并让导出文件增加 3 到 8 MB。Nightmare Mobile 可直接使用额外尺寸，并从 1.6.364 版起支持 231 token 提示词（仅限 512 × 512；512 × 768 和 768 × 512 仍为 77 token）。</string>
     <plurals name="extra_sizes_cost">
         <item quantity="other">额外模型 %1$d 个，每个都在主模型之后编译：耗时与主模型相当或更长，内存占用最多比主模型高约 40%%（在手机上测得），编译期间需要约 1 GB 可用存储空间，并在导出文件中占 3 到 8 MB。</item>
     </plurals>
@@ -154,7 +154,8 @@
     <string name="build_for_this_phone">本机 (v%1$d)</string>
     <string name="build_for_v75">v75 (8 Gen 3)</string>
     <string name="build_for_v73">v73, 8 MB (8 Gen 2)</string>
-    <string name="build_for_v73_2mb">v73, 2 MB (8s Gen 3)</string>
+    <string name="build_for_v73_4mb">v73, 4 MB (8s Gen 3)</string>
+    <string name="build_for_v73_2mb">v73, 2 MB (最小 NPU 内存)</string>
     <string name="build_for_v69">v69 (8 Gen 1)</string>
     <string name="build_for_note_phone">为本机芯片编译。导出的模型也能在更新的芯片上运行，但不能在更旧的芯片上运行。</string>
     <string name="build_for_note_target">使用高通的 PC 编译器为较旧的芯片编译，在本机通过 x86 模拟运行：比普通转换慢，并多占用约 0.5 GB 内存。导出的模型可在该芯片及更新的芯片上运行。</string>
@@ -169,6 +170,8 @@
     <string name="oldchip_importing">正在导入…</string>
     <string name="oldchip_imported">旧芯片工具已安装。</string>
     <string name="chip_unsupported">本机芯片（%1$s）无法转换模型：转换需要骁龙 8 Gen 1 或更新的 NPU。可以在电脑上为其他手机转换模型。</string>
+    <string name="sdxl_no_fp16">SDXL 需要支持 fp16 的 NPU，本机芯片（%1$s）不支持。本机可以转换 SD1.5 模型。</string>
+    <string name="sdxl_pc_kit_hint">用电脑上的 npuforge PC 工具包转换 SDXL 更快，也不会大量写入本机存储。</string>
     <string name="export_as_label">导出为</string>
     <string name="export_as_zip">Zip</string>
     <string name="export_as_folder">文件夹</string>

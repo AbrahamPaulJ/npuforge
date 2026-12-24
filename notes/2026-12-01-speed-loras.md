@@ -166,7 +166,8 @@ and `simple` do not exist for SDXL (the last two exist only for the DiT models).
 - Nightmare's own A/B (Nightmare `docs/MODELS.md` §11, [doc]): DMD2 fp16, 8 steps, CFG 1, on
   the v2 (npuforge 1.0.11) and v3 (1.0.12, LoRA + CN + IP) Illustrious Swap exports.
   "Broken on BOTH": on the PC, DMD2 changes the picture completely (11.9 dB against no-LoRA);
-  on the phone it barely does (28.2 dB). The phone renders are blurry (Laplacian sharpness
+  on the phone it barely does (28.2 dB; made before Nightmare's sampler fix, backend 060, at 8
+  steps and CFG 1, and not what the path does now: §9g). The phone renders are blurry (Laplacian sharpness
   175 to 377 against 2,168 to 3,314 on the PC), and v2 and v3 agree at 35 to 45 dB. The packer
   matched 750 of 750 targets with 114 UNet keys unused, and `sMax` was 0.00102.
   ⚠ That run used Nightmare's `euler` (off by one, §3) while the PC reference used
@@ -485,8 +486,10 @@ Replacing §6 where the box measured it:
    0.73). In emulated renders DMD2 stays a DMD2 picture with some ghosting; Lightning 4-step, with more
    of its delta in `time_emb_proj`, goes soft and washed [measured, emulation].
 3. The phone A/B's near-null DMD2 effect (28.2 dB) is **not** reproduced by the graph: the same
-   graph path still changes the Euler-8 render strongly in emulation. Look at the phone run-time
-   inputs next [inferred].
+   graph path still changes the Euler-8 render strongly in emulation. That A/B was made before
+   Nightmare's sampler fix (backend 060), at 8 steps and CFG 1. The phone run-time inputs were
+   checked on 2 December (§9g): they are fed exactly as packed, and the picture is 10.7 dB from
+   no LoRA [measured].
 4. Strength 0.8 and the conv drop alone do not blur anything in full precision; strength 0.8 remains
    a needless partial distillation [measured, fp].
 5. Baked DMD2 keeps its effect (gain 0.99) but adds about 4 % output error at t = 499 from activation
@@ -501,7 +504,8 @@ Fixes these numbers support (none applied):
   (+-189 / +-0.26 / +-0.76, u16) lifts DMD2's gain to 1.000 / 0.974 and cosine to 1.000 / 0.995 at
   t = 999 / 499 [measured, emulation only].
 - Nightmare: LCM preset for DMD2 (or refuse Euler with a speed LoRA named dmd); the trailing fix for
-  Lightning; a phone-side dump of `lora_S` and `la_0` for the 28.2 dB question.
+  Lightning; a phone-side dump of `lora_S` and `la_0` for the 28.2 dB question (done, §9g: fed
+  correctly).
 - Plain template: a few DMD2/LCM CFG-1 calibration rows would widen the windows that DMD2 clips; the
   measurable target is the 27.8 dB at t = 499 against 44.8 dB for the control.
 
@@ -511,6 +515,27 @@ Vast.ai, this job's share of the instance: 4.25 h x 0.2222 USD/h (GPU 0.20 + sto
 0.94 USD; transfer 7.13 GB down + 0.12 GB up x 0.0052 USD/GB = 0.04 USD; **about 0.98 USD**. From
 about 13:10 UTC another job shared the box, so the hourly share is an upper bound. Brought back
 to this PC: 6.7 MB.
+
+### 9g. Phone check of what Nightmare feeds (2 December 2026)
+
+Done in the Nightmare session (its note to npuforge, folded in here). Nightmare 1.6.363 on the S25
+Ultra (v79), Illustrious XL Swap export from the catalogue, DMD2 `dmd2_sdxl_4step_lora_fp16` at
+1.0, 20 steps, CFG 7.5, seed 42, the app's own pack (`SwapInputs.packDir` ->
+`TemplateLora.packMerged`):
+
+| | §9b/§9c packing (box) | pulled from the phone's pack |
+|---|---|---|
+| targets | 750 | 750 / 750 matched, rank 64, 114 UNet keys unused (the 3x3 convs) |
+| `lora_S` max / median / min | 1.02e-3 / 9.8e-5 / 1.5e-5 | 1.02e-3 / 9.79e-5 / 1.5e-5 (20 u16 steps at the min) |
+| `la_0` / `lb_0` | max-abs normalised | absmax 1.000, every value non-zero |
+| backend log | | "1651 written (1501 from <pack>, 10 zero)" |
+| picture against no LoRA | 15.3 dB emulated (old Euler, 8 steps) | **10.7 dB**, a clearly different picture |
+
+So the run-time inputs reach the graph exactly as packed, and nothing is owed on the Nightmare
+side. The 28.2 dB phone A/B of §4 came before Nightmare's sampler fix (backend 060) and used 8
+steps at CFG 1; it is not what the path does now. The remaining loss is the graph's: the unfed 3x3
+convs and the dead windows of §9c [measured on the phone; the split between the two is the
+simulator's].
 
 ## Files
 

@@ -17,7 +17,7 @@ unzip -q npuforge-pc-kit-1.zip
 K=./npuforge-pc-kit-1/npuforge-pc
 $K targets
 $K convert DreamShaper_8_pruned.safetensors --target v79 --out exports/
-$K convert model.safetensors --target v79,v75,v73_2mb --kind inpaint --clip-skip 1
+$K convert model.safetensors --target v79,v75,v73_4mb --kind inpaint --clip-skip 1
 $K convert sdxl.safetensors --kind swap --features lora,cn,ip --target v79,v75
 $K inspect exports/DreamShaper_8_pruned_v79.zip
 ```
@@ -34,19 +34,31 @@ multi-target run converts the weights once and repeats only the compile.
 | `v79` | v79 | 69 | 8 MB | yes | 8 Elite (SM8750) |
 | `v75` | v75 | 57 | 8 MB | yes | 8 Gen 3 (SM8650) |
 | `v73` | v73 | 43 | 8 MB | yes | 8 Gen 2 (SM8550) |
-| `v73_2mb` | v73 | 68 | 2 MB | no | 8s Gen 3 (SM8635): integer SD1.5 VAE |
-| `v73_nofp16` | v73 | 85 | 8 MB (assumed) | no | 8s Gen 4 (SM8735): integer SD1.5 VAE |
+| `v73_4mb` | v73 | 68 | 4 MB | no | 8s Gen 3 (SM8635): integer SD1.5 VAE |
+| `v73_2mb` | v73 | 68 | 2 MB | no | any v73 (2 MB floor): integer SD1.5 VAE; about 3.5x slower to compile than 8 MB |
+| `v73_nofp16` | v73 | 85 | 8 MB | no | 8s Gen 4 (SM8735): integer SD1.5 VAE |
 | `v69` | v69 | 36 | 8 MB | yes | 8 Gen 1 / 8+ Gen 1 |
 | `v68` | v68 | 30 | 8 MB | no | 888; experimental, unsupported by the app: integer SD1.5 VAE |
 
 `custom:arch=<n>,soc=<n>[,vtcm=<MB>][,fp16=0|1]` compiles for anything else
-QAIRT 2.50 accepts. SoC models and VTCM come from `OldChip.kt` and the
-integer-VAE work; QAIRT's generator validates them. An export runs on the
+QAIRT 2.50 accepts, alone or in a list (`--target custom:arch=73,soc=68,vtcm=4,v79`:
+a comma followed by `key=` stays inside the custom spec). Without `fp16=`, it is
+off for the SoC models QAIRT refuses fp16 for: 68, 85, 73 (7s Gen 3, SM7635),
+70 (7+ Gen 3, SM7675) and 86 (7 Gen 4, SM7750). The last three have no target
+of their own because their VTCM is unknown: give `vtcm=` yourself, or the build
+asks for 8 MB, which a chip with less refuses. SoC models and VTCM
+come from `OldChip.kt` and the integer-VAE work; QAIRT's generator validates
+them. The 8s Gen 3 has 4 MB of VTCM: a tester's SM8635 reported 4 MB from its
+own HTP session (2026-12-22). The 2 MB that `v73_2mb` was first given for this
+chip (2026-12-01) was an assumed floor copied from Nightmare Mobile's device
+sheet, not a measurement; that target stays as the smallest v73 build. The 8s
+Gen 4's 8 MB was measured with `--device_info` on an SM8735 phone (Nightmare
+Mobile's DeviceProbe). An export runs on the
 target chip and is expected to run on newer ones (as for the app's older-chip
 builds); only the targets below were measured.
 
 Refusals mirror the app: SDXL needs v73 or newer with fp16 (not v69, v68,
-`v73_2mb` or `v73_nofp16`); SD1.5 on an fp16-less target uses the integer
+`v73_4mb`, `v73_2mb` or `v73_nofp16`); SD1.5 on an fp16-less target uses the integer
 VAE (`vae_encoder_int`, `vae_decoder_int`). v68 has no fp16 HTP operations:
 the fp16 VAE failed to prepare for it (`QNN_Convert` and `GroupNorm` have no
 v68 implementation), so it takes the integer VAE too.
@@ -126,6 +138,7 @@ Host checks, 1 December 2026, and one phone check. Details in
   pack matched the documented reference (md5 `042b99cf...`).
 - Every context reported the configured `dspArch` / `socModel` / VTCM:
   v81, v79, v75, v73_2mb (integer VAE), v73_nofp16 (integer VAE), v69, v68.
+  `v73_4mb` has not been compiled yet (added 2026-12-24).
 - SD1.5, one target: 1014 s in WSL (8 vCPUs), 290 to 450 s on a 32-core host;
   peak RSS 5.0 to 5.5 GB. SDXL, v79 + v75: 3042 s on the 32-core host, peak
   RSS 15.6 GB (SDXL Swap 18.0 GB). Each extra target repeats only the compiles.

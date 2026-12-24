@@ -43,7 +43,7 @@
     <string name="stage_compile_long_prompt">Компиляция модели для промптов на 231 токен…</string>
     <string name="extra_sizes_label">Дополнительные размеры и длинные промпты</string>
     <string name="long_prompt_chip">Промпты на 231 токен</string>
-    <string name="extra_sizes_note">Каждый вариант собирает ещё одну модель после основной: столько же времени или дольше, плюс от 3 до 8 МБ к экспорту. Nightmare Mobile сразу предлагает дополнительные размеры; промпты на 231 токен требуют поддержки в приложении генерации, в Nightmare Mobile её пока нет.</string>
+    <string name="extra_sizes_note">Каждый вариант собирает ещё одну модель после основной: столько же времени или дольше, плюс от 3 до 8 МБ к экспорту. Nightmare Mobile сразу предлагает дополнительные размеры, а промпты на 231 токен читает с версии 1.6.364 (только 512 × 512; 512 × 768 и 768 × 512 остаются на 77 токенах).</string>
     <plurals name="extra_sizes_cost">
         <item quantity="one">Дополнительных моделей: %1$d. Каждая собирается после основной: столько же времени или дольше, примерно до 40%% больше памяти, чем основная сборка (измерено на телефоне), около 1 ГБ свободного места во время сборки и от 3 до 8 МБ в экспорте.</item>
         <item quantity="few">Дополнительных моделей: %1$d. Каждая собирается после основной: столько же времени или дольше, примерно до 40%% больше памяти, чем основная сборка (измерено на телефоне), около 1 ГБ свободного места во время сборки и от 3 до 8 МБ в экспорте.</item>
@@ -163,7 +163,8 @@
     <string name="build_for_this_phone">Этот телефон (v%1$d)</string>
     <string name="build_for_v75">v75 (8 Gen 3)</string>
     <string name="build_for_v73">v73, 8 МБ (8 Gen 2)</string>
-    <string name="build_for_v73_2mb">v73, 2 МБ (8s Gen 3)</string>
+    <string name="build_for_v73_4mb">v73, 4 МБ (8s Gen 3)</string>
+    <string name="build_for_v73_2mb">v73, 2 МБ (минимальная память NPU)</string>
     <string name="build_for_v69">v69 (8 Gen 1)</string>
     <string name="build_for_note_phone">Компилируется для чипа этого телефона. Модель работает и на более новых чипах, но не на старых.</string>
     <string name="build_for_note_target">Компилируется для более старого чипа компилятором Qualcomm для ПК, запущенным здесь в эмуляции x86: медленнее обычной конвертации и примерно на 0,5 ГБ больше памяти. Модель работает на этом чипе и на более новых.</string>
@@ -178,6 +179,8 @@
     <string name="oldchip_importing">Импорт…</string>
     <string name="oldchip_imported">Инструменты для старых чипов установлены.</string>
     <string name="chip_unsupported">Чип этого телефона (%1$s) не может конвертировать модели: нужен NPU Snapdragon 8 Gen 1 или новее. Модели для других телефонов можно конвертировать на ПК.</string>
+    <string name="sdxl_no_fp16">Для SDXL нужен NPU с поддержкой fp16, а у чипа этого телефона (%1$s) её нет. Он может конвертировать модели SD1.5.</string>
+    <string name="sdxl_pc_kit_hint">SDXL быстрее конвертируется на ПК с помощью набора npuforge PC kit и без интенсивной записи в память этого телефона.</string>
     <string name="export_as_label">Экспорт как</string>
     <string name="export_as_zip">Zip</string>
     <string name="export_as_folder">Папка</string>

@@ -26,12 +26,16 @@ Keep the environment outside source control.
 
 | Area                 | Coverage                                                                                                                                     |
 |----------------------|----------------------------------------------------------------------------------------------------------------------------------------------|
-| Weight conversion    | FP16/FP32 rounding, convolution layout, attention reshaping, native/reference pack comparisons                                               |
+| Weight conversion    | FP16/FP32 rounding, F64 inputs read as nearest FP32, convolution layout, attention reshaping, native/reference pack comparisons              |
+| PC kit precheck      | `pc/npuforge_pc.py` dtype check: F64 accepted, other dtypes refused; fp16 rejection log lines; target table and `--target` lists with custom targets (standard library only, runs on Windows too) |
 | CLIP writer          | Quantization, QKV slicing, projection transpose, sparse recipe boundaries                                                                    |
 | LoRA                 | F16/F32 mappings, convolution/ResNet/embedding layers, stacked adapters, cache eviction, warning-and-continue behavior for unmatched tensors |
-| Text-encoder LoRA    | `componentconv --lora` against `tools/te_lora_merge.py` byte for byte (F16/F32/BF16 CLIPs, every encoding, fused q/k/v), real SD1.5/SDXL key maps |
+| Text-encoder LoRA    | `componentconv --lora` against `tools/te_lora_merge.py` byte for byte (F16/F32/BF16/F64 CLIPs, every encoding, fused q/k/v), real SD1.5/SDXL key maps for all keys and for the keys the shipped graphs read (compared with the shipped recipes when the generated assets are present) |
+| Text-encoder LoRA check | The verdict logic of `tools/te_lora_check.py` on synthetic arrays: a correct merge passes; half strength, the opposite sign and another adapter fail; an empty reference, or two sides that differ without a LoRA, is inconclusive (numpy only, runs on Windows too) |
+| Text-encoder LoRA against diffusers | `tools/te_lora_merge.py` against diffusers and PEFT on tiny synthetic CLIPs, with wrong rows, sign and strength as controls; skipped when torch, transformers, diffusers, PEFT or accelerate is missing, as in public CI (runs on Windows too) |
 | VAE recipe authoring | Source attribution and ambiguous mappings after half-precision rounding                                                                      |
 | Compiler allocator   | Pooled small objects, alignment, calloc/realloc, C++ allocation, cross-thread use, foreign pointers and crash reporting                      |
+| App text             | `extra_sizes_note` in every shipped language names Nightmare Mobile 1.6.364 for 231-token prompts (512 × 512 only, the extra sizes at 77) with no stale "not yet" wording, and `Converter.kt` still writes the `long_prompt` block Nightmare parses (standard library only, runs on Windows too) |
 | zstdpatch            | `apply(diff(a, b)) == b` on synthetic files and edge cases, frame header (content size, checksum), wrong base and bad patch rejected, zstd CLI interop; with the generated template assets present, each `template/res/*.zst` applied to the shipped lib gives the measured size and SHA-256 |
 
 The allocator tests use `LD_PRELOAD` in child processes. Their crash-report case
@@ -58,6 +62,34 @@ Build and lint establish compilation and static Android checks. They do not
 run Qualcomm HTP compilation or verify that all external runtime/model assets
 are present. Public CI intentionally runs only the host suite; it has no SDK
 binaries, checkpoint downloads, signing keys or phone access.
+
+## Text-encoder LoRA against diffusers
+
+`tools/te_lora_check.py` is not part of the suite: it needs a Linux host with
+torch, transformers, diffusers, PEFT, accelerate, tokenizers and MNN, a real
+checkpoint and a real kohya adapter with text-encoder modules. With a host build
+of `componentconv` it makes both exports itself. Use the authoring environment of
+[CLIP-COMPONENTS.md](CLIP-COMPONENTS.md) (transformers 4.46.1, diffusers 0.31.0,
+MNN 3.6.1) with a PEFT release of that time, or current releases; run
+`python -m unittest discover -s tests -p 'test_te_lora_diffusers.py' -v` first, which
+proves the reference side on the installed versions (so far: transformers 5.17.0,
+diffusers 0.40.0, PEFT 0.21.2). The reference adapter needs one alpha value for all
+modules of a CLIP: diffusers does not scale attention layers per module, so the tool
+refuses others (exit 2).
+
+```sh
+python tools/te_lora_check.py --family sdxl --checkpoint base.safetensors \
+    --config CONFIG_DIR --tokenizer app/src/main/assets/components_sdxl/tokenizer.json \
+    --componentconv ./componentconv --recipe-dir app/src/main/assets/components_sdxl \
+    --lora adapter.safetensors:1.0 --report sdxl.json
+```
+
+`CONFIG_DIR` holds `text_encoder/config.json` and, for SDXL,
+`text_encoder_2/config.json`. For SD1.5 use `components_sd15` (clip skip 2) or
+`components_sd15/clip_skip1` with `--clip-skip 1`. Then repeat with the negative
+controls: `--expect mismatch` with `--native-lora` set to `adapter.safetensors:0.5`,
+`adapter.safetensors:-1.0` and another adapter. Exit status 0 means the expected
+verdict, 1 the other one, 2 an inconclusive run or a setup error.
 
 ## Conversion and rendering checks
 

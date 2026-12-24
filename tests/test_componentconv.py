@@ -47,7 +47,8 @@ class ComponentConversionTest(unittest.TestCase):
                 self.assertTrue(all(value & 0xffff == 0 for value in bits))
                 payload = struct.pack("<" + "H" * len(bits), *(value >> 16 for value in bits))
             else:
-                payload = struct.pack("<" + ("e" if dtype == "F16" else "f") * len(values), *values)
+                code = {"F16": "e", "F32": "f", "F64": "d"}[dtype]
+                payload = struct.pack("<" + code * len(values), *values)
             header = {"weight": {"dtype": dtype, "shape": shape,
                                   "data_offsets": [0, len(payload)]}}
             if header_change:
@@ -119,6 +120,29 @@ class ComponentConversionTest(unittest.TestCase):
                     rules = [rule(encoding=encoding, flags=flags, cols=len(values))]
                     expected = self.successful(values, [1, len(values)], rules)
                     self.assertEqual(self.successful(values, [1, len(values)], rules, dtype="BF16"), expected)
+
+    def test_f64_reads_as_nearest_f32_for_slices_and_transposes(self):
+        # CivitAI SD1.5 files can mix in F64 tensors: the output must equal an F32
+        # file holding each value rounded to the nearest float32.
+        values = [0.1 * (i - 11) + 2**-40 for i in range(24)]
+        values[5], values[17] = 1 + 2**-30, -3.0e-8
+        narrowed = [struct.unpack("<f", struct.pack("<f", value))[0] for value in values]
+        layouts = [dict(rows=4, cols=6),
+                   dict(rows=2, cols=6, source_row=1),
+                   dict(flags=1, rows=6, cols=4),
+                   dict(flags=1, rows=6, cols=2, source_row=1)]
+        for encoding in (0, 1):
+            for layout in layouts:
+                with self.subTest(encoding=encoding, layout=layout):
+                    rules = [rule(encoding=encoding, source_shape=[4, 6], **layout)]
+                    expected = self.successful(narrowed, [4, 6], rules)
+                    result, data, _ = self.convert(values, [4, 6], rules, dtype="F64")
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("1 F64 tensors read as float32", result.stdout)
+                    self.assertEqual(data, expected)
+        result, _, _ = self.convert([1e300], [1, 1], [rule()], dtype="F64")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("nonfinite", result.stderr)
 
     def test_recipe_author_reads_mixed_checkpoint_dtypes(self):
         spec = importlib.util.spec_from_file_location("clip_recipe", ROOT / "tools/clip_recipe.py")
@@ -198,7 +222,7 @@ class ComponentConversionTest(unittest.TestCase):
             "missing": lambda h: h.clear(),
             "shape": lambda h: h["weight"].update(shape=[2, 1]),
             "rank": lambda h: h["weight"].update(shape=[2]),
-            "dtype": lambda h: h["weight"].update(dtype="F64"),
+            "dtype": lambda h: h["weight"].update(dtype="I32"),
             "bytes": lambda h: h["weight"].update(data_offsets=[0, 4]),
             "range": lambda h: h["weight"].update(data_offsets=[8, 16]),
         }
@@ -208,6 +232,8 @@ class ComponentConversionTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse(exists)
                 self.assertIsNone(data)
+                if case == "dtype":
+                    self.assertIn("unsupported", result.stderr)
 
     def test_truncated_files_create_no_output(self):
         for options in ({"truncate": 1}, {"recipe_truncate": 1}):

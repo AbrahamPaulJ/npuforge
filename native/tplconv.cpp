@@ -94,10 +94,20 @@ struct Tensor {
     uint64_t begin = 0, end = 0;
 };
 
+// double -> float, round to nearest even (numpy's astype(float32)). A value at or
+// past float range's rounding edge becomes inf by IEEE rules; it is spelled out
+// because a plain cast of an out-of-range double is undefined in C++.
+static float narrow_f64(double d) {
+    const float inf = std::numeric_limits<float>::infinity();
+    if (std::fabs(d) >= 0x1p128 - 0x1p103) return d > 0 ? inf : -inf;
+    return (float)d;
+}
+
 struct Safetensors {
     Mapped m;
     const uint8_t* data = nullptr;  // start of the tensor blob
     std::unordered_map<std::string, Tensor> tensors;
+    mutable std::unordered_set<std::string> f64_read;  // F64 tensors narrowed to float32
 
     void load(const char* path) {
         m.open_(path);
@@ -213,7 +223,8 @@ struct Safetensors {
         }
         if (t.end < t.begin || t.end > m.len - (size_t)(data - m.p))
             die("%s: tensor data exceeds checkpoint", name.c_str());
-        const size_t width = (t.dtype == "F16" || t.dtype == "BF16") ? 2 : t.dtype == "F32" ? 4 : 0;
+        const size_t width = (t.dtype == "F16" || t.dtype == "BF16") ? 2 : t.dtype == "F32" ? 4
+                           : t.dtype == "F64" ? 8 : 0;
         if (!width) die("%s: unsupported dtype %s", name.c_str(), t.dtype.c_str());
         if (n > std::numeric_limits<size_t>::max() / width || t.end - t.begin != n * width)
             die("%s: tensor byte count does not match shape", name.c_str());
@@ -236,6 +247,22 @@ struct Safetensors {
         } else if (t.dtype == "F32") {
             if (t.end - t.begin != n * 4) die("%s: F32 size mismatch", name.c_str());
             memcpy(out.data(), src, n * 4);
+        } else if (t.dtype == "F64") {
+            // Some CivitAI SD 1.5 files store weights as F64. Narrow each value
+            // to the nearest float32 (ties to even, as numpy's astype(float32)):
+            // F64 then reads exactly like an F32 file with those values. A finite
+            // value past float range is refused HERE: only the float16/float32
+            // rules check for non-finite values, and an integer rule (the int8
+            // UNet weights) would quantize the inf silently.
+            for (size_t k = 0; k < n; k++) {
+                double d;
+                memcpy(&d, src + 8 * k, 8);
+                out[k] = narrow_f64(d);
+                if (std::isinf(out[k]) && std::isfinite(d))
+                    die("%s: F64 weight %g is beyond float32 range (non-finite as float32)",
+                        name.c_str(), d);
+            }
+            f64_read.insert(name);
         } else {
             die("%s: unsupported dtype %s", name.c_str(), t.dtype.c_str());
         }
@@ -1076,6 +1103,8 @@ int main(int argc, char** argv) {
     if (fflush(f) != 0) die("flush failed");
     if (ftruncate(fileno(f), (off_t)off) != 0) die("truncate failed");
     fclose(f);
+    if (!st.f64_read.empty())
+        fprintf(stderr, "checkpoint: %zu F64 tensors read as float32\n", st.f64_read.size());
     fprintf(stderr, "wrote %s (%llu bytes, %zu entries)\n", out_path,
             (unsigned long long)off, out.size());
     return 0;

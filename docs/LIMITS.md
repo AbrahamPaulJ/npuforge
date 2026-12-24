@@ -31,7 +31,7 @@ writer); the MediaStore folder path has not run on a phone yet.
 |                               | SD1.5                                                  | SDXL                                                        |
 |-------------------------------|--------------------------------------------------------|-------------------------------------------------------------|
 | Input                         | Single-file `.safetensors`, supported LDM layout       | Single-file `.safetensors`, supported SDXL-base layout      |
-| Input weight dtypes           | F16/F32/BF16                                           | F16/F32/BF16                                                |
+| Input weight dtypes           | F16/F32/BF16/F64                                       | F16/F32/BF16/F64                                            |
 | Image size                    | 512 × 512; optional 512 × 768 / 768 × 512 patches      | 1024 × 1024                                                 |
 | Checkpoint-owned components   | UNet, CLIP and embeddings, VAE encoder and decoder     | UNet, CLIP-L/CLIP-G and embeddings, VAE encoder and decoder |
 | Compiler target               | Phone's own arch; config v73 / soc43, 8 MB VTCM         | Phone's own arch; config v75 / soc57, 8 MB VTCM             |
@@ -62,8 +62,22 @@ matching stamp, such as those downloaded contexts, is rebuilt; a VAE zip
 imported in the Utility tab is used as is. Both VAE graphs are included, even
 for a text-to-image workload that uses only the decoder; the phone-built
 encoder has not yet been exercised by an img2img or inpaint render. Phones
-without fp16 (SM8735, SM8635) cannot compile the FP16 SDXL VAE and stop with a
-clear message instead of exporting a model that fails at decode.
+without fp16 (SM8735, SM8635, SM7635, SM7675, SM7750) cannot compile the FP16 SDXL VAE: QAIRT rejects
+its float32 to float16 `Convert` node at graph compose
+(`MODEL_GRAPH_OP_VALIDATION_ERROR`, reported on an 8s Gen 4 with 1.0.13; the
+x86 compiler gives the same error for a small FP16 graph when only the SoC
+model changes from 43 to 85, `notes/2026-12-01-fp16-free-vae.md`). Memory is
+not the cause: the graph is rejected at compose, before its heap matters. Up
+to 1.0.13 the app reached that error only after copying the checkpoint,
+writing the CLIPs and downloading the VAE source. The next release refuses
+SDXL on these phones on the convert screen and in the service, before any
+download or build (`OldChip.phoneTakesSdxl`, 2026-12-24). An SDXL VAE zip
+imported in the Utility tab does not lift the refusal: an fp16 VAE cannot run
+there, and the app does not read whether an imported one is integer.
+An SDXL **Swap** UNet compiled on an SM8735 has run there (Nightmare #160),
+but a **plain** SDXL UNet is refused for SoC 85 like the VAE, for its float32
+inputs and outputs (x86 compiler, 2026-12-24). Nightmare's SDXL VAE path reads
+float32 I/O only, so an integer (uint16 I/O) VAE also needs a Nightmare change.
 
 **Grey dots in SDXL renders come from Mr.J's decoder, not from the phone-built
 one** (phone, S25 Ultra, Nightmare Mobile 1.6.359, 2026-12-01). Six portraits
@@ -121,7 +135,13 @@ the UNet retains the template's calibration rather than being recalibrated for
 each checkpoint. VAE internal arithmetic is FP16 despite float32 external I/O;
 a checkpoint requiring float32 VAE arithmetic may not work faithfully.
 BF16 checkpoint and adapter inputs are expanded into FP32 before the existing
-weight conversion; this does not enable BF16 graph execution.
+weight conversion; this does not enable BF16 graph execution. F64 tensors (some
+CivitAI SD1.5 files mix them in) are read as FP32, each value rounded to the
+nearest float32, so they convert exactly like an F32 file holding those values;
+a finite value beyond float32 range is refused when read, so the int8 UNet
+weights (whose integer rules have no non-finite check) cannot take it in as an
+infinity. Tensors the conversion does not read (schedule buffers, `position_ids`,
+`model_ema.*`) are not checked, whatever their dtype.
 
 See [SD1.5 components](SD15-COMPONENTS.md),
 [SDXL components](SDXL-COMPONENTS.md) and [SDXL.md](SDXL.md) for contracts.
@@ -145,9 +165,12 @@ Converting an ordinary 4-channel checkpoint into an inpainting model
 ### SD1.5 extra sizes and 231-token prompts
 
 **Status: compiled and measured on a phone; the two sizes render in Nightmare
-Mobile, 231-token prompts do not yet.** Phone: S25 Ultra (v79), npuforge
-1.0.12-preview built from `0169258`, DreamShaper 8, Nightmare Mobile 1.6.359,
-2026-12-01 ([notes/2026-12-01-phone-tests-2.md](../notes/2026-12-01-phone-tests-2.md)).
+Mobile (measured in 1.6.359), and 231-token prompts in Nightmare Mobile 1.6.364
+or newer.** Sizes: S25 Ultra (v79), npuforge 1.0.12-preview built from
+`0169258`, DreamShaper 8, Nightmare Mobile 1.6.359, 2026-12-01
+([notes/2026-12-01-phone-tests-2.md](../notes/2026-12-01-phone-tests-2.md)).
+231-token prompts: S25 Ultra (v79), an npuforge 1.0.13 export, Nightmare
+Mobile 1.6.363 (released as 1.6.364), 2026-12-02 (below).
 Host and simulator measurements:
 [notes/2026-12-01-sd15-512x768-231tok.md](../notes/2026-12-01-sd15-512x768-231tok.md).
 
@@ -211,12 +234,30 @@ A plain SD1.5 conversion can carry, beside its 512 × 512, 77-token `unet.bin`:
   (two decoder calls per non-square render on the phone). In fp32, tiling
   alone puts the decode 28 to 37 dB from a full-image decode (host), though no
   seam was visible on the host or in the phone renders.
-- **231-token prompts are not usable yet.** The phone compiled the variant and
-  the patch applies cleanly, but no generating app reads `231_masked.patch`:
-  Nightmare needs new SD1.5 code (chunked CLIP, the `encoder_attention_mask`
-  input bound by name). Not rendered.
-- **Other chips:** only v79 was compiled on a phone; the host compiled v73 (and
-  v79 for 512 × 768). Builds for older chips accept the choices, untested.
+- **231-token prompts render in Nightmare Mobile 1.6.364 or newer**
+  (measured in 1.6.363, the build released as 1.6.364, on the S25 Ultra,
+  2026-12-02). Nightmare reads the `long_prompt` block of
+  `swap_features.json`, splits the prompt into chunks of 75 tokens (BOS,
+  tokens, 49407 padding; at most three), runs its CLIP once per used chunk
+  and binds `text_embedding` [1,231,768] and `encoder_attention_mask` [1,231]
+  by name (1 over a used chunk, 0 elsewhere). It applies the patch to every
+  512 × 512 launch when `231_masked.patch` is in the folder, with no relaunch
+  per prompt; a folder without the file stays at 77 tokens, and 512 × 768 and
+  768 × 512 always count 77. Measured with an npuforge 1.0.13 export
+  (DreamShaper 8, *231-token prompts*, zip of 1,307,490,689 B, conversion
+  about 7 min), 20 steps, seed 7:
+
+  | Check | 231-token graph | 77-token graph |
+  |---|---|---|
+  | Short prompt | 27.8 dB against the 77-token render, no visible difference | |
+  | A 105-token prompt ending "she wears a bright red wide-brimmed hat and a yellow raincoat" | the red comes through (drawn as a red umbrella); the yellow raincoat does not | no red (the prompt is cut at 77 tokens) |
+  | UNet step | 164 ms | 143 to 149 ms |
+  | Render | 4.3 s | 3.6 s |
+  | Backend launch | 4.0 s | 3.0 s |
+
+- **Other chips:** only v79 was compiled on a phone, and renders so far are
+  v79 only; the host compiled v73 (and v79 for 512 × 768). Builds for older
+  chips accept the choices, untested.
 
 ## LoRA behavior
 
@@ -231,7 +272,7 @@ produces a separate exported model. The app's strength slider spans −1.0 to 2.
 | Standard kohya `lora_down`, `lora_up`, optional `alpha`                                              | General PEFT/diffusers adapter file layouts                                   |
 | Attention, ResNet, input/output convolution, down/up sampling and time/additional embedding mappings | Arbitrary adapter naming schemes                                              |
 | Linear and convolution down weights with a 1×1 up kernel                                             | Spatial up kernels and format-specific LoCon/LyCORIS/LoHa/DoRA/IA3 arithmetic |
-| F16/F32/BF16 adapters                                                                                | Other weight dtypes                                                           |
+| F16/F32/BF16/F64 adapters (F64 read as F32)                                                          | Other weight dtypes                                                           |
 | UNet merging                                                                                         | Text-encoder LoRA in SD1.5 Swap and SDXL Swap exports (see below)             |
 | Kohya text-encoder merging (`lora_te_`, `lora_te1_`, `lora_te2_`), host-tested only                  | Text-encoder embeddings, CLIP-G `text_projection`, PEFT `text_encoder.*` keys |
 
@@ -276,7 +317,13 @@ export.** Findings from the host, a rented GPU and the x86 HTP simulator
   have activation windows too narrow to pass a LoRA. In the simulator a Swap
   export delivers 27 to 42 % of DMD2's full per-call effect (cosine 0.63 to
   0.73). In emulated renders DMD2 stays recognisable with some ghosting;
-  Lightning 4-step goes soft and washed.
+  Lightning 4-step goes soft and washed. On the phone (2026-12-02, notes §9g)
+  Nightmare 1.6.363 feeds the 750 targets exactly as packed: an Illustrious
+  XL Swap export with DMD2 at 1.0 had 750 of 750 targets matched at rank 64,
+  and the `lora_S` range equal to the emulation's (1.02e-3 / 9.8e-5 / 1.5e-5
+  max / median / min). Its picture is 10.7 dB from the same seed without the
+  LoRA (20 steps, CFG 7.5), so the remaining loss is the graph's (the unfed
+  convs and the narrow windows), not the app's.
 - **Sampler first.** In full precision DMD2 is right only on LCM-type
   sampling: on any Euler list it turns textured or washed out. Nightmare's
   LCM list (999/759/499/259 at 4 steps) is close to DMD2's own
@@ -302,7 +349,7 @@ before any graph rule reads them:
 The arithmetic is float32 (rank terms summed in order into a zero buffer, scaled
 once, then added; stacked adapters in the order given). Each merged tensor is
 then rounded to the checkpoint tensor's own dtype (F16 and BF16 round to nearest
-even, F32 is unchanged), exactly as if the merged checkpoint had been saved and
+even, F32 is unchanged; an F64 tensor was read as F32 and stays so), exactly as if the merged checkpoint had been saved and
 then converted. A missing `alpha` means alpha = rank. The CLIP's usual encodings
 (FP16 CLIP-L, INT8 CLIP-G) follow unchanged.
 
@@ -319,19 +366,44 @@ The key map is built forwards from each checkpoint key, as for the UNet:
 in the module name): the CLIP attention and MLP layers that kohya trains. CLIP-G
 is stored in OpenCLIP naming with a fused q/k/v matrix, so the q, k and v deltas
 land in rows 0 to 1279, 1280 to 2559 and 2560 to 3839 of `in_proj_weight`. A
-typical SDXL kohya adapter has 264 text-encoder modules (72 CLIP-L, 192 CLIP-G),
-and all of them map. Only tensors the exported graph reads are merged: the
-default SD1.5 clip skip 2 graph has no twelfth layer, so that layer's six modules
-are reported as unmatched; with clip skip 1 they merge.
+typical SDXL kohya adapter has 264 text-encoder modules (72 CLIP-L, 192 CLIP-G).
+All 264 have a checkpoint tensor in the key map, and a conversion merges 258.
+Only tensors the exported graph reads are merged, and the SDXL graph takes
+CLIP-L's penultimate output, so it never reads CLIP-L's twelfth layer (layer 11).
+That layer's six modules (18 tensors) cannot change the output. The log counts
+them as "modules for layers this graph does not read (no effect)", without a
+warning. SD1.5 works the same way: the default clip skip 2 graph merges 66 of 72
+modules, clip skip 1 merges all 72. "Unmatched" and the warning are left for
+tensors that are really unsupported or have no checkpoint tensor.
 
 `tools/te_lora_merge.py` is the Python reference. Converting its merged
 checkpoint must give the same bytes as `componentconv --lora` on the original;
-`tests/test_te_lora.py` checks this on synthetic CLIPs in F16, F32 and BF16 with
+`tests/test_te_lora.py` checks this on synthetic CLIPs in F16, F32, BF16 and F64 with
 every CLIP encoding, fused q/k/v slicing and stacked adapters, and on one
 real-sized layer of each text encoder. The real SD1.5 and SDXL checkpoint key
 sets, with kohya module names and shapes, check the key map (native against
-Python). These are host checks: no phone conversion or render with a
-text-encoder LoRA has been made, so its effect on images is unmeasured here.
+Python), for all keys and for the keys the shipped graphs read. These are host
+checks: no phone conversion or render with a text-encoder LoRA has been made, so
+its effect on images is unmeasured here.
+
+Both sides of that check were written in this repository from one reading of the
+kohya format, so a shared misreading would pass it. Two checks use an independent
+loader instead. `tests/test_te_lora_diffusers.py` applies one adapter with
+diffusers and PEFT and with `tools/te_lora_merge.py` to tiny synthetic CLIPs (real
+key names, three layers, random weights): on 24 December 2026 (transformers
+5.17.0, diffusers 0.40.0, PEFT 0.21.2) the outputs agreed within 0.01% of the
+LoRA's effect for the SD1.5 CLIP, CLIP-L and CLIP-G, and swapped q/v rows, the
+opposite sign and half strength were caught. That covers the module names, the
+fused row order, alpha / rank and the sign, not a real adapter or the MNN files.
+For those, `tools/te_lora_check.py` compares the merged CLIP, run in MNN, with diffusers and PEFT applying the same
+file to the same checkpoint and token ids: SD1.5 clip skip 1 or 2, SDXL's
+penultimate CLIP-L and CLIP-G states and CLIP-G's pooled output. It reports how
+much of the reference LoRA's effect the export carries (cosine and gain of the
+output change). **It has not been run on a real checkpoint yet**: there is no
+encoder-output measurement of an export, and its pass limits (cosine 0.95, gain 0.9 to 1.1) are starting
+values. A run needs a Linux host with a real checkpoint and adapter. It counts
+only together with its negative controls (`--native-lora` with half the strength,
+the opposite sign and another adapter, with `--expect mismatch`).
 
 **Swap exports do not bake text-encoder LoRA.** SD1.5 Swap and SDXL Swap reject
 baked LoRAs, because the generating app applies the UNet half per render through
@@ -396,8 +468,8 @@ of adapter effect and broader adapter coverage remain outstanding.
   anonymous share for the scratch blocks cut writes about 6.6x over the first
   two thirds of the compile and ran faster, but **no such compile has finished
   yet**: three were stopped by the test's MemAvailable guard in the last phase,
-  which takes about 2 GB more, two vanished at about 460 s for an unknown
-  reason, and a smaller share wrote nearly as much as all
+  which takes about 2 GB more, two vanished at about 460 s (most likely adbd
+  restarting, which kills what adb shell started; inferred), and a smaller share wrote nearly as much as all
   files. The app therefore keeps the share off and still writes about 0.3 TB
   per SDXL conversion
   ([2026-12-01-heap-writes.md](../notes/2026-12-01-heap-writes.md)). The
@@ -463,6 +535,22 @@ of adapter effect and broader adapter coverage remain outstanding.
   ([Builds for older chips](#builds-for-older-chips)). An integer-VAE export
   renders in Nightmare on a v79 phone, but neither chip has run a conversion
   or a render yet. Another SoC without fp16 still stops with a clear message.
+  On an SM8635 the phone's own conversion compiles with 4 MB of VTCM
+  (`OldChip.ownVtcmMb`, written into a copy of the template's config):
+  every template config asks 8 MB, and an SM8635 refuses an 8 MB context
+  ("vtcm size 8388608 unsupported", err 0x138d, field log). The SM8735 has
+  8 MB (Nightmare Mobile's DeviceProbe, measured with `--device_info`) and
+  keeps the configs as they are. Not yet compiled or run at 4 MB on any phone.
+- **SM7635 (7s Gen 3), SM7675 (7+ Gen 3) and SM7750 (7 Gen 4) are treated as
+  chips without fp16.** Measured (QAIRT 2.50's x86 compiler, 2026-12-24): it
+  refuses the app's fp16 SD1.5 VAE for their SoC models 73, 70 and 86 with "The
+  SocModel doesn't support FP16", exactly as for the SM8735 (85), and compiles
+  the same file for the SM8550. So their own SD1.5 conversions take the integer
+  VAE and SDXL is refused up front (`OldChip.hasFp16`). Not measured: anything
+  on a phone, and an integer VAE or UNet compile for these SoC models. **Their
+  VTCM size is unknown**, so the templates' 8 MB is kept (`OldChip.ownVtcmMb`);
+  a chip with less would refuse it as the SM8635 does. They are offered no
+  *Build for* targets.
 - Active conversion inputs, backing files and outputs live under the app's
   `noBackupFilesDir/conversion-work`, outside Android's reclaimable cache.
   The service removes them explicitly after conversion.
@@ -475,8 +563,9 @@ of adapter effect and broader adapter coverage remain outstanding.
 A phone with a newer HTP than the target can build an export for an older
 chip: *Build for* on the Convert tab, shown only when the phone is newer than
 at least one target. Targets: v75 (8 Gen 3, SoC model 57), v73 (8 Gen 2, 43)
-and v69 (8 Gen 1, 36), each with 8 MB VTCM, and "v73, 2 MB" (8s Gen 3,
-SoC model 68, 2 MB VTCM, no FP16). They are offered for SD1.5
+and v69 (8 Gen 1, 36), each with 8 MB VTCM; "v73, 4 MB" (8s Gen 3,
+SoC model 68, 4 MB VTCM, no FP16); and "v73, 2 MB" (SoC model 68, 2 MB VTCM,
+no FP16), the smallest v73 build. They are offered for SD1.5
 models only: the SDXL UNet under box64 outgrew a 12 GB phone (below;
 `OldChip.SDXL_MEASURED` stays false), and v69 will never take SDXL. SDXL for
 an older chip is built on a PC instead ([PC conversion](PC.md); host-measured;
@@ -521,10 +610,21 @@ files, S25 Ultra, SD1.5 VAE decoder template and a real pack):
 The phone's own compile of the same graph takes 40 to 66 s at 1.75 GB.
 
 Limits:
-- **8s Gen 3 (SM8635, SoC 68, 2 MB VTCM) takes SD1.5 through an integer
-  VAE.** The x86 compiler rejects the FP16 VAE graphs for SoC 68 (error
-  0xc26, the same failure as SM8735 below), so exports for the "v73, 2 MB"
-  target, and SD1.5 exports converted on an SM8735 or SM8635 itself, use the
+- **8s Gen 3 (SM8635, SoC 68) has 4 MB of VTCM.** A tester's SM8635 reported
+  4 MB from its own HTP session (the DiT engine's log, 2026-12-22), and
+  Nightmare Mobile lists the chip in `SOC_HAS_4MB_VTCM` (1.6.387). The 2 MB
+  this app first gave it (2026-12-01) came from Nightmare 1.6.272's device
+  sheet, which showed `FLOOR_VTCM_MB` = 2 because the SM8635 was then in
+  none of its VTCM tables: an assumed floor, not a measurement. The
+  "v73, 4 MB" target (`v73_4mb` in the PC kit) builds for it; "v73, 2 MB"
+  stays as the smallest v73 build, since a context may ask for less VTCM than
+  the chip has, but it compiles 3.5 times slower (below) and its contexts are
+  bigger (integer decoder 98.7 MB at 2 MB against 60.2 MB at 8 MB, host
+  compile). Nothing has been compiled for SoC 68 at 4 MB yet (2026-12-24).
+- **8s Gen 3 (SM8635) takes SD1.5 through an integer VAE.** The x86 compiler
+  rejects the FP16 VAE graphs for SoC 68 (error 0xc26, the same failure as
+  SM8735 below), so exports for the "v73, 4 MB" and "v73, 2 MB" targets, and
+  SD1.5 exports converted on a phone without fp16 itself, use the
   integer VAE templates (`components_sd15/vae_{encoder,decoder}_int`: int8
   weights, uint16 activations and uint16 graph I/O with fixed scale/offset;
   `OldChip.integerVae`). Host measurements (2026-12-01,

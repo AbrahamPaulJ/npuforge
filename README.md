@@ -42,7 +42,7 @@ separately on a workstation.
   [the warning below](#sdxl-on-the-phone-writes-about-03-tb-to-flash); the PC
   kit avoids it.
 - **Build for older chips (SD1.5).** A phone newer than the target can build an
-  export for v75 (8 Gen 3), v73 (8 Gen 2), "v73, 2 MB" (8s Gen 3) or v69
+  export for v75 (8 Gen 3), v73 (8 Gen 2), "v73, 4 MB" (8s Gen 3) or v69
   (8 Gen 1) with *Build for* on the Convert tab, using QAIRT's x86 compiler
   under emulation (56 MB tools download). On a Galaxy S25 Ultra a v73 build
   took 204 s and rendered bit-identically to the phone's own export; no real
@@ -52,13 +52,16 @@ separately on a workstation.
   instead of stopping at the VAE encoder. An integer-VAE export rendered on an
   8 Elite phone at 48.7 to 49.6 dB against the fp16 VAE (no visible difference
   at 1x), but **neither chip has run a conversion or a render yet**. SDXL stays
-  unavailable on them.
+  unavailable on them. The 7s Gen 3, 7+ Gen 3 and 7 Gen 4 (SM7635, SM7675,
+  SM7750) are now handled the same way, because Qualcomm's compiler reports no
+  fp16 for them either; no such phone has been tried.
 - **SD1.5 extra sizes and long prompts.** A plain SD1.5 conversion can add
   512x768 and 768x512, each one more UNet compile (about twice the main
   compile's time and up to about 40% more memory). Nightmare Mobile lists and
   renders both sizes (5.3 to 5.6 s at 20 steps on the S25 Ultra). A 231-token
-  prompt option compiles too, but **no app can use it yet** (Nightmare needs new
-  SD1.5 code first).
+  prompt option compiles too, and **Nightmare Mobile 1.6.364 or newer** uses it
+  on 512x512 renders (164 vs 143 to 149 ms a step on the S25 Ultra); 512x768
+  and 768x512 stay at 77 tokens.
 - **Snapdragon 888 and older are refused before a conversion starts**, instead
   of failing at the compile after copying the checkpoint. A chip the app does
   not know may still try, and a "Device Creation failure" now comes with the
@@ -319,8 +322,8 @@ See [build instructions](docs/BUILD.md), [test coverage](docs/TESTING.md), and
 ## Current scope
 
 - SD1.5 at 512 × 512 (text-to-image and 9-channel inpainting; plain SD1.5 also
-  at 512 × 768 and 768 × 512) and SDXL at 1024 × 1024; complete LDM-layout F16/F32/BF16 checkpoints, including mixed
-  weight dtypes. BF16 input is expanded to FP32;
+  at 512 × 768 and 768 × 512) and SDXL at 1024 × 1024; complete LDM-layout F16/F32/BF16/F64 checkpoints, including mixed
+  weight dtypes. BF16 input is expanded to FP32 and F64 input is rounded to FP32;
   compiled graph precision is unchanged.
 - Supported UNet LoRA layers include attention, ResNets and sampler convolutions.
   Unmatched tensors produce a warning; matched layers still merge. Kohya
@@ -338,14 +341,23 @@ See [build instructions](docs/BUILD.md), [test coverage](docs/TESTING.md), and
 - **8s Gen 4 and 8s Gen 3 (SM8735, SM8635) are untested.** Their SD1.5
   conversions now use the integer VAE, but no conversion or render has run on
   either chip. Earlier reports also saw QAIRT 2.49 and newer UNets rejected on
-  the SM8735. On the SM8635 the phone's own conversion keeps the templates'
-  8 MB VTCM setting for its 2 MB NPU, which may not load; a newer phone's
-  *Build for: v73, 2 MB* or the PC kit's `v73_2mb` target builds for 2 MB.
-  SDXL is not available on these chips.
+  the SM8735. The SM8635 has 4 MB of NPU memory (VTCM): the phone's own
+  conversion there compiles for 4 MB instead of the templates' 8 MB, which
+  the chip refuses, and a newer phone's *Build for: v73, 4 MB* or the PC
+  kit's `v73_4mb` target builds for it. Nothing has been compiled at 4 MB yet.
+  SDXL is not available on these chips: their NPU has no fp16, which the
+  SDXL VAE built on the phone needs. Up to 1.0.13 the app found this out only
+  at the VAE compile (`MODEL_GRAPH_OP_VALIDATION_ERROR` on a `Convert` node),
+  after copying the checkpoint and downloading the VAE source; the next
+  release refuses SDXL on these phones before any download or build.
+- **7s Gen 3, 7+ Gen 3 and 7 Gen 4 (SM7635, SM7675, SM7750) are untested.**
+  Qualcomm's compiler (QAIRT 2.50) refuses fp16 for all three, so SD1.5 takes
+  the integer VAE and SDXL is refused, as on the 8s Gen 4. Their NPU memory
+  size is not known: conversions ask for the usual 8 MB, and a chip with less
+  would refuse that.
 - **SDXL conversion on the phone is slow and writes heavily to flash**: about
   40 minutes and 0.3 TB on a Galaxy S25 Ultra
   ([above](#sdxl-on-the-phone-writes-about-03-tb-to-flash)).
-- **231-token SD1.5 prompts** compile but no generating app reads them yet.
 - **SDXL Swap inpaint** is not offered (blotchy fills), and the SDXL VAE
   encoder built on the phone has not yet been used by an img2img or inpaint
   render.

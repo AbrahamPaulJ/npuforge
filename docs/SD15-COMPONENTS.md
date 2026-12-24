@@ -6,7 +6,7 @@ bundled, and conversion does not download or read shared model weights. Legacy
 component backup/restore remains available for existing archives.
 
 The app selects `components_sd15` assets for SD1.5 and `components_sdxl` for SDXL.
-Both paths check required tensor names, shapes and F16/F32/BF16 dtypes before running
+Both paths check required tensor names, shapes and F16/F32/BF16/F64 dtypes (F64 is read as F32) before running
 native conversion. Missing components are errors; donor substitution is not a
 fallback. Native writers reject non-finite component weights and FP16 overflow.
 
@@ -20,8 +20,8 @@ fallback. Native writers reject non-finite component weights and FP16 overflow.
   outputs `[1,4,64,64]`.
 - VAE decoder: float32 planar `[1,4,64,64]` input to `[1,3,512,512]` output.
   The generator continues to apply latent scaling `0.18215` outside the graphs.
-- Integer VAE, for chips without FP16 (SM8735, SM8635, and the "v73, 2 MB"
-  build target): `components_sd15/vae_{encoder,decoder}_int`, int8 weights,
+- Integer VAE, for chips without FP16 (SM8735, SM8635, SM7635, SM7675, SM7750, and the "v73, 4 MB"
+  and "v73, 2 MB" build targets): `components_sd15/vae_{encoder,decoder}_int`, int8 weights,
   uint16 activations and **uint16 graph I/O** with a per-tensor scale and
   offset fixed in the template (read from the context's tensor metadata), same
   shapes, names and output order. Float32 I/O is impossible on those chips:
@@ -48,7 +48,10 @@ phone measurements in [notes/2026-12-01-phone-tests-2.md](../notes/2026-12-01-ph
 231-token compile took 164.6 s at +1 %. Patches in the export: 7.2, 4.4 and
 3.2 MB. Nightmare listed all three sizes and rendered them cleanly: 20 steps in
 3.5 to 3.75 s at 512x512, 5.3 to 5.6 s at 512x768 and 768x512. The 231-token
-patch was compiled but not rendered, because no generating app reads it yet.
+patch renders in Nightmare Mobile 1.6.364 or newer (measured in 1.6.363 with an
+npuforge 1.0.13 export, 2026-12-02): 27.8 dB against the 77-token graph on a
+short prompt with no visible difference, words past token 77 reach the picture,
+and 164 vs 143 to 149 ms a UNet step at 512x512.
 
 The components do not change:
 
@@ -58,8 +61,8 @@ The components do not change:
   `encoder_attention_mask` [1,231] is 1.0 over every position of a used chunk
   and 0.0 elsewhere, the convention of Nightmare's SDXL `231_masked_v1` path.
   The empty uncond prompt is one chunk, mask [1,0,0] by chunk. This is the
-  contract measured on the simulator; Nightmare's SD1.5 path does not implement
-  it yet.
+  contract measured on the simulator; Nightmare Mobile implements it from
+  1.6.364 (backend 062).
 - **VAE** stays the 512 graphs. Nightmare decodes other sizes by tiling the 512
   decoder (64-latent tiles, at least 16 overlap; two decoder calls per
   non-square render on the phone). In fp32 that tiling alone is 28 to 37 dB
@@ -125,7 +128,7 @@ report the invalid VAE instead of silently substituting another decoder.
 Kohya text-encoder LoRA (`lora_te_*`) is merged into the CLIP weights before
 `clip_v2.mnn` is written; it is host-tested only and not yet measured on a phone
 ([LIMITS.md](LIMITS.md) §Text-encoder LoRA). The clip skip 2 graph has no
-twelfth layer, so that layer's modules are reported unmatched. Clip skip is baked into the
+twelfth layer, so that layer's six modules have no effect and the log says so. Clip skip is baked into the
 exported `clip_v2.mnn`; the app offers 1 or 2 (default 2, the earlier contract;
 [CLIP-COMPONENTS.md](CLIP-COMPONENTS.md) §SD1.5). VAEs requiring full float32 arithmetic are
 not supported by these HTP templates. End-to-end phone conversion and rendering

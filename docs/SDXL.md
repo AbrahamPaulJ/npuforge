@@ -211,11 +211,13 @@ phone each was stopped by the shell test's 1.5 GB MemAvailable guard when the
 last phase takes about 2 GB outside the heap, so the output has not been
 compared. The plain allocator (no preload) hit the same guard at 55 s.
 A 4,000 MiB share wrote nearly as much as all files, and two runs vanished at
-about 460 s without an exit record. Measurements and the per-variant table:
+about 460 s without an exit record, most likely killed with adb's own process
+group when adbd restarted (inferred; an in-app compile is not in it). Measurements and the per-variant table:
 [notes/2026-12-01-heap-writes.md](../notes/2026-12-01-heap-writes.md). The app
 has the plan (`Converter.heapPlan`, MemTotal minus 5 GiB, retry with all files
 after a kill) but keeps it off (`HEAP_RAM_SHARE = false`), so its compiles are
-all on files as before.
+all on files as before. A preview built with `-PheapRamTest=true`
+([BUILD.md](BUILD.md)) turns it on for a test, without the retry.
 Every tool run's bytes written and read are in the conversion report
 ("Storage I/O of ...").
 

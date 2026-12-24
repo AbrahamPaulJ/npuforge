@@ -32,15 +32,35 @@ allocator runs out of headroom on a 12 GB phone in use after 55 s. An anonymous
 share for blocks over 1 MiB (the scratch) cut writes about 6.6x and reached the
 compile's last phase in 600 s with 46.5 GB written, but no such compile has
 finished: the last phase takes about 2 GB outside the heap and the test's 1.5 GB
-MemAvailable guard stopped each run; a 4,000 MiB share wrote nearly as much as
-all files, and two runs vanished at about 460 s with no exit record
-(notes/2026-12-01-heap-writes.md). The app has the plan (`Converter.heapPlan`,
-fallback to all files after a kill) but keeps it off (`HEAP_RAM_SHARE`); bytes
-written per tool are now in the report. Next: find what ends the runs at 460 s,
-then finish one 6,000 MiB compile on an idle phone (or with the share released
-before the last phase) and compare its `unet.bin` with the all-files output
-(MD5 `008c441a...`; two compiles normally differ by about 2 bytes) before
-switching the plan on.
+MemAvailable guard stopped three runs there; a 4,000 MiB share wrote nearly as
+much as all files, and two runs vanished at about 460 s with no exit record
+(notes/2026-12-01-heap-writes.md). Those two were most likely the test method,
+not the allocator (inferred, 2026-12-24): they ran from adb shell, and when
+Android restarts adbd, init kills every process adbd started, compiler and
+watchdog together. A compile started by the app is not in that group.
+
+The app has the plan (`Converter.heapPlan`, fallback to all files after a kill)
+but keeps it off (`HEAP_RAM_SHARE`); bytes written per tool are in the report.
+Next, in this order, all on the phone and in the app:
+
+1. Convert one SDXL checkpoint with a normal build (all files). Read its
+   "Storage I/O" lines and keep the exported `unet.bin`.
+2. Convert the same checkpoint with the test build (`-PheapRamTest=true`,
+   [docs/BUILD.md](docs/BUILD.md); never shared) on an idle phone. It does not
+   retry on files after a kill, so a failed test does not add another 0.3 TB.
+3. If it finishes, count the bytes that differ between the two `unet.bin` files
+   (same size first, then `cmp -l a b | wc -l`). An MD5 comparison says nothing
+   here: two normal compiles already differ, by 2 bytes measured on SD1.5 UNets
+   ([docs/LIMITS.md](docs/LIMITS.md)). The figure for SDXL is not measured.
+4. If Android kills it in the last phase, give `native/compiler_heap.c` a
+   free-memory floor (new mappings go to files while MemAvailable is under it),
+   with the value taken from that run's report (it samples RAM every 5 s and the
+   drop took about 2 s, so the true low can be below its last line). Not written
+   yet on purpose: in the all-files run MemAvailable fell a further 1.2 GiB after
+   the 2 GB drop, so a guessed floor would either act for most of the compile or
+   too late.
+
+Switch the plan on only after 3.
 
 ### 3. Speed LoRAs (rented-host run in progress)
 
@@ -65,17 +85,25 @@ at 1024 plus 0.9 to 1.2 GB of attention scratch per block, and one 1024 block
 took 61 minutes to compile. Stopped on 2026-12-01 before phone timing: no
 port; MOSS stays on ggml-hexagon.
 
-### 5. Anima: 1024 px is a PC job
+### 5. Anima: not a phone conversion, and QNN does not beat ggml on the S25
 
 An FP16 Anima template works on the host (velocity SNR 51 to 52 dB on the
 simulator; [notes/2026-12-01-anima-template.md](notes/2026-12-01-anima-template.md)).
-On the phone (shell, 2026-12-01) one DiT part compiles at 512 px in 691 s, but
-Nightmare runs Anima only at 1024 px, and the 1024 part did not finish: the
-storage-backed heap made the compile I/O bound (637 GB written in 42 min). So
-1024 px Anima is not compilable on the phone as things stand; the route is a PC
-(the `pc/` kit's x86 generator; host compile of a 1024 part 12 to 15 min at 21
-to 23 GB). Still open: the HTP last-step loss (37 dB against 46 dB emulated),
-the `tplconv` key-prefix patch with a test, FP8 checkpoints, Anima LoRA keys.
+Phone conversion is out at every size Nightmare would use, for the same reason
+as SDXL: the storage-backed heap rewrites its files. 1024 px: 637 GB written in
+42 min, not finished. 512x768: 90.6 GB written by 320 s, about 0.3 TB per DiT
+part (projected), so the user skipped 512x768 on 2026-12-02
+([notes/2026-12-01-anima-512x768.md](notes/2026-12-01-anima-512x768.md); its
+v79 Turbo v1.1 contexts are in the private HF repo, never rendered on a phone).
+Speed on the S25 at 1024, Euler 10 steps (2026-12-02,
+[notes/2026-12-02-animaforge-in-nightmare.md](notes/2026-12-02-animaforge-in-nightmare.md)):
+Nightmare's ggml engine 3.6 to 3.9 s/step (43 to 48 s a render), an AnimaForge
+QAIRT 2.50 FP16 v75 pack 4.6 to 4.9 s/step (61 s), the official 2.28 pack 7.6
+to 8.0 s/step (87 to 92 s). By the speed goal, QNN Anima is not worth more work
+on v79 unless a v79-compiled context closes that gap (unmeasured). Still open if
+it is picked up: the HTP last-step loss (37 dB against 46 dB emulated, the same
+at 512 and 512x768), the `tplconv` key-prefix patch with a test, FP8
+checkpoints, Anima LoRA keys.
 
 ### 6. Older chips: what is untested on phones
 
@@ -85,9 +113,10 @@ the `tplconv` key-prefix patch with a test, FP8 checkpoints, Anima LoRA keys.
   12 GB phone).
 - **Integer SD1.5 VAE on a real SM8635 or SM8735**: renders on the v79 phone at
   48.7 to 49.6 dB against the FP16 VAE; load, speed and numerics on those chips
-  need a tester. The "v73, 2 MB" build is 3.5 times slower to convert and
-  about twice as slow to run on a v79; the build-for text could say it is for
-  the 8s Gen 3 only.
+  need a tester. The 8s Gen 3 has 4 MB of VTCM, so it now has a "v73, 4 MB"
+  target; compile it for SoC 68 and score it (host simulator first) before
+  saying it is faster than the "v73, 2 MB" build, which is 3.5 times slower to
+  convert than 8 MB and about twice as slow to run on a v79.
 - Inpaint and Swap UNets for SoC 68 or 85: never compiled.
 
 ### 7. Smaller follow-ups from the 1 December phone tests
@@ -98,8 +127,6 @@ the `tplconv` key-prefix patch with a test, FP8 checkpoints, Anima LoRA keys.
   the main compile's peak.
 - Repeat the SDXL conversion on an idle, cool phone (60 min 28 s with a
   34.7 min UNet compile on a warm, charging, in-use phone; cause unknown).
-- 231-token prompts need Nightmare SD1.5 code (chunked CLIP, the mask input
-  bound by name) before the patch is usable.
 - *Convert* once did nothing with a v75 target selected (observed once, not
   reproduced); log the branch the button handler takes.
 
@@ -137,8 +164,11 @@ the non-commercial template derivation chain.
 
 Kohya text-encoder LoRA merges into the checkpoint-owned CLIPs, with a
 byte-for-byte Python reference ([LIMITS.md](docs/LIMITS.md) §Text-encoder LoRA).
-Still needed: an encoder-output comparison against a reference CLIP with the
-same LoRA, and a phone conversion and render with a text-encoder LoRA.
+On tiny synthetic CLIPs that reference agrees with diffusers and PEFT.
+Still needed: a run of `tools/te_lora_check.py` (a real export's output against
+diffusers with the same LoRA, on a Linux host, with its negative controls; see
+[TESTING.md](docs/TESTING.md)), and a phone conversion and render with a
+text-encoder LoRA.
 Additional adapter formats require their actual merge arithmetic; accepting an
 unfamiliar tensor name does not implement that format. BF16 graph execution is
 deferred; BF16 inputs are read as FP32.
