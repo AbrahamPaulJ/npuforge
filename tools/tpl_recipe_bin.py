@@ -7,6 +7,11 @@ most error-prone dependency from the C++ side. The C++ still parses one JSON blo
 -- the safetensors header -- but that is a flat, regular structure.
 
     tpl_recipe_bin.py recipe.json recipe.bin
+    tpl_recipe_bin.py --decode recipe.bin recipe.json
+        The other way, to check a built recipe.bin (its rule counts, a re-typed
+        entry's in_scale and weight). The JSON carries only what the binary
+        holds: rule, dims, axis, head, perm, in_scale, binvar, source, weight;
+        encoding it again gives the same bytes.
 
 Format (little-endian throughout):
 
@@ -54,8 +59,7 @@ def s(v):
     return struct.pack("<H", len(b)) + b
 
 
-def main(src, dst):
-    entries = json.loads(Path(src).read_text())["entries"]
+def encode(entries):
     out = [b"TPLRCP1\0", struct.pack("<I", len(entries))]
     for e in entries:
         dims = e["dims"]
@@ -83,7 +87,46 @@ def main(src, dst):
         out.append(s(e["binvar"]))
         out.append(s(e.get("source")))
         out.append(s(e.get("weight")))
-    blob = b"".join(out)
+    return b"".join(out)
+
+
+def decode(blob):
+    """recipe.bin bytes -> the entries encode() wrote (absent fields as None)."""
+    assert blob[:8] == b"TPLRCP1\0", "not a recipe.bin"
+    names = {v: k for k, v in RULES.items()}
+    (count,) = struct.unpack_from("<I", blob, 8)
+    c = 12
+    fixed = struct.Struct("<BBbbB4B4If")
+    entries = []
+
+    def text():
+        nonlocal c
+        (n,) = struct.unpack_from("<H", blob, c)
+        v = blob[c + 2:c + 2 + n].decode()
+        c += 2 + n
+        return v or None
+
+    for _ in range(count):
+        f = fixed.unpack_from(blob, c)
+        c += fixed.size
+        rule, ndims, axis, head, nperm = f[:5]
+        perm, dims, in_scale = list(f[5:9]), list(f[9:13]), f[13]
+        e = {"rule": names[rule], "dims": dims[:ndims],
+             "axis": None if axis < 0 else axis,
+             "head": None if head < 0 else head,
+             "perm": perm[:nperm] if nperm else None,
+             "in_scale": in_scale or None}
+        e["binvar"] = text()
+        e["source"] = text()
+        e["weight"] = text()
+        entries.append(e)
+    assert c == len(blob), "trailing bytes after the last entry"
+    return entries
+
+
+def main(src, dst):
+    entries = json.loads(Path(src).read_text())["entries"]
+    blob = encode(entries)
     Path(dst).write_bytes(blob)
     counts = {}
     for e in entries:
@@ -92,6 +135,14 @@ def main(src, dst):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    if len(sys.argv) == 4 and sys.argv[1] == "--decode":
+        entries = decode(Path(sys.argv[2]).read_bytes())
+        Path(sys.argv[3]).write_text(json.dumps({"entries": entries}))
+        counts = {}
+        for e in entries:
+            counts[e["rule"]] = counts.get(e["rule"], 0) + 1
+        print("decoded %s (%d entries) %s" % (sys.argv[2], len(entries), counts))
+    elif len(sys.argv) == 3:
+        main(sys.argv[1], sys.argv[2])
+    else:
         sys.exit(__doc__)
-    main(sys.argv[1], sys.argv[2])

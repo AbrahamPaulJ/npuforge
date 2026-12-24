@@ -116,8 +116,13 @@ the `tplconv` key-prefix patch with a test, FP8 checkpoints, Anima LoRA keys.
 on SD1.5 at no size or compile-memory cost; adding int16 norm gammas gains 3.1
 dB, and int16 3x3 convs 5.8 to 6.6 dB for +541 MB of context and +43 % host
 compile memory (simulator only; [docs/PIPELINE.md](docs/PIPELINE.md#weight-formats-where-the-templates-error-is-2026-12-01)).
-The `pcb` artifacts were not kept, so shipping it needs a rebuild of the recipe
-and model lib, then a phone compile and render comparison.
+The `pcb` artifacts were not kept. The re-typing tool is in the repository now
+(`tools/tpl_retype.py`, host-tested on a synthetic template), so shipping it needs
+one Linux host run with the plain SD1.5 template source
+([docs/TEMPLATE-AUTHORING.md](docs/TEMPLATE-AUTHORING.md) section 4b). That run makes
+a new recipe, model lib and the three graph-variant patches, and checks them on the
+simulator. A phone compile and render comparison follow. The int16 norm and 3x3 arms
+also need converter rules 8 and 9 in the app.
 
 ## Standing priorities
 

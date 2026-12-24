@@ -1,7 +1,12 @@
 """zstdpatch (native/zstdpatch.c, vendored zstd 1.5.7): diff/apply round trips on synthetic
 files, and the shipped SD1.5 template variants (template/res/*.zst) applied to the shipped
-template lib. No model, Android build or device is needed; the template check skips when the
-generated template assets are not present (they are not in source control, docs/BUILD.md)."""
+template lib. No model, Android build or device is needed; the template checks skip when the
+generated template assets are not present (they are not in source control, docs/BUILD.md).
+
+VariantPatchGuardTest needs no compiler, only python-zstandard: every res/*.zst must apply
+to the libqnn_model.so beside it. A re-typed template lib (the per-channel `pcb` one,
+docs/PIPELINE.md) shipped with the old variant patches fails here, by name, instead of
+every extra-size and 231-token conversion failing on the phone."""
 import hashlib
 import os
 from pathlib import Path
@@ -182,7 +187,9 @@ class ZstdpatchTest(unittest.TestCase):
         res = TEMPLATE / "res"
         if not lib.is_file() or not res.is_dir():
             self.skipTest(f"generated SD1.5 template assets not present in {TEMPLATE}")
-        self.assertEqual((lib.stat().st_size, sha256(lib)), SHIPPED_LIB, "not the shipped template lib")
+        self.assertEqual((lib.stat().st_size, sha256(lib)), SHIPPED_LIB,
+                         "not the measured template lib: a new lib (for example a pcb re-type) needs its "
+                         "res/*.zst re-diffed and SHIPPED_LIB and VARIANTS updated here")
         shipped = sorted(p.stem for p in res.glob("*.zst"))
         self.assertEqual(shipped, sorted(VARIANTS))
         for variant, expected in VARIANTS.items():
@@ -191,6 +198,36 @@ class ZstdpatchTest(unittest.TestCase):
                 self.run_tool("apply", lib, res / f"{variant}.zst", out)
                 self.assertEqual((out.stat().st_size, sha256(out)), expected)
                 out.unlink()
+
+
+class VariantPatchGuardTest(unittest.TestCase):
+    """Hash-free: the variant patches must match whatever lib sits beside them."""
+
+    def test_every_variant_patch_applies_to_the_lib_beside_it(self):
+        try:
+            import zstandard
+        except ImportError:
+            self.skipTest("python-zstandard not installed")
+        lib = TEMPLATE / "libqnn_model.so"
+        res = TEMPLATE / "res"
+        if not lib.is_file() or not res.is_dir():
+            self.skipTest(f"generated SD1.5 template assets not present in {TEMPLATE}")
+        patches = sorted(res.glob("*.zst"))
+        self.assertTrue(patches, f"no variant patches in {res}")
+        base = zstandard.ZstdCompressionDict(lib.read_bytes(), dict_type=zstandard.DICT_TYPE_RAWCONTENT)
+        for patch in patches:
+            with self.subTest(patch.name):
+                data = patch.read_bytes()
+                self.assertEqual(data[:4], ZSTD_MAGIC)
+                self.assertTrue(data[4] & 0x04, "the patch must carry a content checksum")
+                # libzstd verifies the frame's XXH64 content checksum: the wrong base fails here.
+                decoder = zstandard.ZstdDecompressor(dict_data=base, max_window_size=1 << 31)
+                try:
+                    out = decoder.decompress(data)
+                except zstandard.ZstdError as error:
+                    self.fail(f"res/{patch.name} does not apply to {lib.name} ({error}): a new template lib "
+                              "needs every variant re-typed the same way, rebuilt and re-diffed")
+                self.assertGreater(len(out), len(data))
 
 
 if __name__ == "__main__":
