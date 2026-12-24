@@ -38,7 +38,7 @@ Mobile 1.6.362 is installed there, untouched by this session's tests.
 | SDXL grey dots | Mr.J's decoder 2 to 16 dot blobs per portrait; phone-built decoder none | same §2.2 |
 | SDXL storage heap peaks | UNet 12,640 MiB, VAE decoder 7,077 MiB, encoder 3,948 MiB | same §2.1 |
 | SD1.5 extra sizes | compiles 341.8 / 339.4 s vs 173.9 s main; peak +39 % (512x768) / +27 %; renders 5.3 to 5.6 s | notes/2026-12-01-phone-tests-2.md A |
-| SD1.5 231-token patch | compiled 164.6 s, +1 % memory, 3.2 MB; not readable by Nightmare yet | same |
+| SD1.5 231-token patch | compiled 164.6 s, +1 % memory, 3.2 MB; renders in Nightmare 1.6.364+ (164 vs 143-149 ms a step) | same; docs/LIMITS.md |
 | Anima DiT part1, shell compile | 512 px: 691 s; 1024 px: stopped after 42 min, 637 GB written | same B |
 | Anima DiT part1 at 512x768, shell compile | stopped at about 20 min; 90.6 GB written by 320 s (about 280 MB/s) | notes/2026-12-01-anima-512x768.md |
 | Anima 1024 in Nightmare 1.6.362, Euler 10 steps | ggml 3.6 to 3.9 s/step; AnimaForge 2.50 FP16 v75 4.6 to 4.9; official 2.28 7.6 to 8.0 | notes/2026-12-02-animaforge-in-nightmare.md |
@@ -51,12 +51,13 @@ behavior).
 
 ## In progress elsewhere
 
-Nothing running: no agents, no rented boxes (Vast shows 0 instances). Owed by
-Nightmare for full npuforge support (written into Nightmare's
-`notes/HANDOFF.md` 2026-12-02): loading 231-token SD1.5 text encoders, and a
-check of what it feeds the Swap graph's run-time LoRA inputs
-(notes/2026-12-01-speed-loras.md §9). When the first lands, drop the "not
-usable yet" lines from README, LIMITS and the app's `extra_sizes_note`.
+Nothing was running on 2026-12-02: no agents, no rented boxes. Nothing is owed
+by Nightmare: both items it owed for full npuforge support landed that day.
+Nightmare Mobile 1.6.364 renders npuforge's 231-token SD1.5 patch at 512x512
+(docs/LIMITS.md §SD1.5 extra sizes), and it feeds the Swap graph's run-time
+LoRA inputs exactly as packed (750 of 750 targets, 10.7 dB from no LoRA;
+notes/2026-12-01-speed-loras.md §9g). README, LIMITS and the app's
+`extra_sizes_note` say so; the string ships with the next app release.
 
 MOSS-Image on QNN was studied on a host and stopped (no port; 8.5 GB for 42
 int8 blocks at 1024, 61 min to compile one block): notes/2026-12-01-moss-qnn-blocks.md.

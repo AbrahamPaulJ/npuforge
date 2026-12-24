@@ -57,8 +57,9 @@ separately on a workstation.
   512x768 and 768x512, each one more UNet compile (about twice the main
   compile's time and up to about 40% more memory). Nightmare Mobile lists and
   renders both sizes (5.3 to 5.6 s at 20 steps on the S25 Ultra). A 231-token
-  prompt option compiles too, but **no app can use it yet** (Nightmare needs new
-  SD1.5 code first).
+  prompt option compiles too, and **Nightmare Mobile 1.6.364 or newer** uses it
+  on 512x512 renders (164 vs 143 to 149 ms a step on the S25 Ultra); 512x768
+  and 768x512 stay at 77 tokens.
 - **Snapdragon 888 and older are refused before a conversion starts**, instead
   of failing at the compile after copying the checkpoint. A chip the app does
   not know may still try, and a "Device Creation failure" now comes with the
@@ -351,7 +352,6 @@ See [build instructions](docs/BUILD.md), [test coverage](docs/TESTING.md), and
 - **SDXL conversion on the phone is slow and writes heavily to flash**: about
   40 minutes and 0.3 TB on a Galaxy S25 Ultra
   ([above](#sdxl-on-the-phone-writes-about-03-tb-to-flash)).
-- **231-token SD1.5 prompts** compile but no generating app reads them yet.
 - **SDXL Swap inpaint** is not offered (blotchy fills), and the SDXL VAE
   encoder built on the phone has not yet been used by an img2img or inpaint
   render.

@@ -33,6 +33,7 @@ Keep the environment outside source control.
 | Text-encoder LoRA    | `componentconv --lora` against `tools/te_lora_merge.py` byte for byte (F16/F32/BF16/F64 CLIPs, every encoding, fused q/k/v), real SD1.5/SDXL key maps |
 | VAE recipe authoring | Source attribution and ambiguous mappings after half-precision rounding                                                                      |
 | Compiler allocator   | Pooled small objects, alignment, calloc/realloc, C++ allocation, cross-thread use, foreign pointers and crash reporting                      |
+| App text             | `extra_sizes_note` in every shipped language names Nightmare Mobile 1.6.364 for 231-token prompts (512 × 512 only, the extra sizes at 77) with no stale "not yet" wording, and `Converter.kt` still writes the `long_prompt` block Nightmare parses (standard library only, runs on Windows too) |
 | zstdpatch            | `apply(diff(a, b)) == b` on synthetic files and edge cases, frame header (content size, checksum), wrong base and bad patch rejected, zstd CLI interop; with the generated template assets present, each `template/res/*.zst` applied to the shipped lib gives the measured size and SHA-256 |
 
 The allocator tests use `LD_PRELOAD` in child processes. Their crash-report case

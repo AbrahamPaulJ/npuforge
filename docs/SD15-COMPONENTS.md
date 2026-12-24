@@ -48,7 +48,10 @@ phone measurements in [notes/2026-12-01-phone-tests-2.md](../notes/2026-12-01-ph
 231-token compile took 164.6 s at +1 %. Patches in the export: 7.2, 4.4 and
 3.2 MB. Nightmare listed all three sizes and rendered them cleanly: 20 steps in
 3.5 to 3.75 s at 512x512, 5.3 to 5.6 s at 512x768 and 768x512. The 231-token
-patch was compiled but not rendered, because no generating app reads it yet.
+patch renders in Nightmare Mobile 1.6.364 or newer (measured in 1.6.363 with an
+npuforge 1.0.13 export, 2026-12-02): 27.8 dB against the 77-token graph on a
+short prompt with no visible difference, words past token 77 reach the picture,
+and 164 vs 143 to 149 ms a UNet step at 512x512.
 
 The components do not change:
 
@@ -58,8 +61,8 @@ The components do not change:
   `encoder_attention_mask` [1,231] is 1.0 over every position of a used chunk
   and 0.0 elsewhere, the convention of Nightmare's SDXL `231_masked_v1` path.
   The empty uncond prompt is one chunk, mask [1,0,0] by chunk. This is the
-  contract measured on the simulator; Nightmare's SD1.5 path does not implement
-  it yet.
+  contract measured on the simulator; Nightmare Mobile implements it from
+  1.6.364 (backend 062).
 - **VAE** stays the 512 graphs. Nightmare decodes other sizes by tiling the 512
   decoder (64-latent tiles, at least 16 overlap; two decoder calls per
   non-square render on the phone). In fp32 that tiling alone is 28 to 37 dB

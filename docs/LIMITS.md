@@ -164,9 +164,12 @@ Converting an ordinary 4-channel checkpoint into an inpainting model
 ### SD1.5 extra sizes and 231-token prompts
 
 **Status: compiled and measured on a phone; the two sizes render in Nightmare
-Mobile, 231-token prompts do not yet.** Phone: S25 Ultra (v79), npuforge
-1.0.12-preview built from `0169258`, DreamShaper 8, Nightmare Mobile 1.6.359,
-2026-12-01 ([notes/2026-12-01-phone-tests-2.md](../notes/2026-12-01-phone-tests-2.md)).
+Mobile 1.6.359 or newer, and 231-token prompts in Nightmare Mobile 1.6.364 or
+newer.** Sizes: S25 Ultra (v79), npuforge 1.0.12-preview built from
+`0169258`, DreamShaper 8, Nightmare Mobile 1.6.359, 2026-12-01
+([notes/2026-12-01-phone-tests-2.md](../notes/2026-12-01-phone-tests-2.md)).
+231-token prompts: S25 Ultra (v79), an npuforge 1.0.13 export, Nightmare
+Mobile 1.6.363 (released as 1.6.364), 2026-12-02 (below).
 Host and simulator measurements:
 [notes/2026-12-01-sd15-512x768-231tok.md](../notes/2026-12-01-sd15-512x768-231tok.md).
 
@@ -230,12 +233,30 @@ A plain SD1.5 conversion can carry, beside its 512 × 512, 77-token `unet.bin`:
   (two decoder calls per non-square render on the phone). In fp32, tiling
   alone puts the decode 28 to 37 dB from a full-image decode (host), though no
   seam was visible on the host or in the phone renders.
-- **231-token prompts are not usable yet.** The phone compiled the variant and
-  the patch applies cleanly, but no generating app reads `231_masked.patch`:
-  Nightmare needs new SD1.5 code (chunked CLIP, the `encoder_attention_mask`
-  input bound by name). Not rendered.
-- **Other chips:** only v79 was compiled on a phone; the host compiled v73 (and
-  v79 for 512 × 768). Builds for older chips accept the choices, untested.
+- **231-token prompts render in Nightmare Mobile 1.6.364 or newer**
+  (measured in 1.6.363, the build released as 1.6.364, on the S25 Ultra,
+  2026-12-02). Nightmare reads the `long_prompt` block of
+  `swap_features.json`, splits the prompt into chunks of 75 tokens (BOS,
+  tokens, 49407 padding; at most three), runs its CLIP once per used chunk
+  and binds `text_embedding` [1,231,768] and `encoder_attention_mask` [1,231]
+  by name (1 over a used chunk, 0 elsewhere). It applies the patch to every
+  512 × 512 launch when `231_masked.patch` is in the folder, with no relaunch
+  per prompt; a folder without the file stays at 77 tokens, and 512 × 768 and
+  768 × 512 always count 77. Measured with an npuforge 1.0.13 export
+  (DreamShaper 8, *231-token prompts*, zip of 1,307,490,689 B, conversion
+  about 7 min), 20 steps, seed 7:
+
+  | Check | 231-token graph | 77-token graph |
+  |---|---|---|
+  | Short prompt | 27.8 dB against the 77-token render, no visible difference | |
+  | A 105-token prompt ending "she wears a bright red wide-brimmed hat and a yellow raincoat" | the red comes through (drawn as a red umbrella); the yellow raincoat does not | no red (the prompt is cut at 77 tokens) |
+  | UNet step | 164 ms | 143 to 149 ms |
+  | Render | 4.3 s | 3.6 s |
+  | Backend launch | 4.0 s | 3.0 s |
+
+- **Other chips:** only v79 was compiled on a phone, and renders so far are
+  v79 only; the host compiled v73 (and v79 for 512 × 768). Builds for older
+  chips accept the choices, untested.
 
 ## LoRA behavior
 
@@ -295,7 +316,13 @@ export.** Findings from the host, a rented GPU and the x86 HTP simulator
   have activation windows too narrow to pass a LoRA. In the simulator a Swap
   export delivers 27 to 42 % of DMD2's full per-call effect (cosine 0.63 to
   0.73). In emulated renders DMD2 stays recognisable with some ghosting;
-  Lightning 4-step goes soft and washed.
+  Lightning 4-step goes soft and washed. On the phone (2026-12-02, notes §9g)
+  Nightmare 1.6.363 feeds the 750 targets exactly as packed: an Illustrious
+  XL Swap export with DMD2 at 1.0 had 750 of 750 targets matched at rank 64,
+  and the `lora_S` range equal to the emulation's (1.02e-3 / 9.8e-5 / 1.5e-5
+  max / median / min). Its picture is 10.7 dB from the same seed without the
+  LoRA (20 steps, CFG 7.5), so the remaining loss is the graph's (the unfed
+  convs and the narrow windows), not the app's.
 - **Sampler first.** In full precision DMD2 is right only on LCM-type
   sampling: on any Euler list it turns textured or washed out. Nightmare's
   LCM list (999/759/499/259 at 4 steps) is close to DMD2's own

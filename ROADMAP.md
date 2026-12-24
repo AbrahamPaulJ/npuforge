@@ -107,8 +107,6 @@ checkpoints, Anima LoRA keys.
   the main compile's peak.
 - Repeat the SDXL conversion on an idle, cool phone (60 min 28 s with a
   34.7 min UNet compile on a warm, charging, in-use phone; cause unknown).
-- 231-token prompts need Nightmare SD1.5 code (chunked CLIP, the mask input
-  bound by name) before the patch is usable.
 - *Convert* once did nothing with a v75 target selected (observed once, not
   reproduced); log the branch the button handler takes.
 
