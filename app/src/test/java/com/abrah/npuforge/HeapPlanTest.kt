@@ -53,6 +53,23 @@ class HeapPlanTest {
     }
 
     @Test
+    fun testModeTurnsTheShareOnForTheSdxlUnetOnly() {
+        val s25 = 11_379_704L * 1024
+        fun plan(testMode: Boolean, isSdxl: Boolean, component: String) = Converter.compileHeapPlan(
+            testMode, s25, isSdxl, component,
+            // Both marker files left by an earlier failed run.
+            Converter.heapMarkers(testMode, attemptLeft = true, disabledBefore = true),
+        )
+        assertEquals(Converter.HeapPlan(5_992, 4_014), plan(testMode = true, isSdxl = true, component = "unet"))
+        assertEquals(none, plan(testMode = true, isSdxl = true, component = "vae_decoder"))
+        assertEquals(none, plan(testMode = true, isSdxl = false, component = "unet"))
+        // Without the switch nothing changes, with or without markers.
+        assertEquals(none, plan(testMode = false, isSdxl = true, component = "unet"))
+        assertEquals(none, Converter.compileHeapPlan(testMode = false, s25, isSdxl = true, component = "unet",
+            Converter.HeapMarkers(disabled = false, recordDeath = false)))
+    }
+
+    @Test
     fun testModeIgnoresTheMarkers() {
         val ignored = Converter.HeapMarkers(disabled = false, recordDeath = false)
         for (attemptLeft in listOf(false, true)) for (disabledBefore in listOf(false, true)) {

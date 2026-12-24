@@ -54,9 +54,11 @@ Next, in this order, all on the phone and in the app:
    ([docs/LIMITS.md](docs/LIMITS.md)). The figure for SDXL is not measured.
 4. If Android kills it in the last phase, give `native/compiler_heap.c` a
    free-memory floor (new mappings go to files while MemAvailable is under it),
-   with the value taken from that run's report. Not written yet on purpose: in
-   the all-files run MemAvailable fell a further 1.2 GiB after the 2 GB drop, so
-   a guessed floor would either act for most of the compile or too late.
+   with the value taken from that run's report (it samples RAM every 5 s and the
+   drop took about 2 s, so the true low can be below its last line). Not written
+   yet on purpose: in the all-files run MemAvailable fell a further 1.2 GiB after
+   the 2 GB drop, so a guessed floor would either act for most of the compile or
+   too late.
 
 Switch the plan on only after 3.
 

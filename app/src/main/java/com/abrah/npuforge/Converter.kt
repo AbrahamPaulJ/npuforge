@@ -696,6 +696,14 @@ object Converter {
         else HeapMarkers(disabled = disabledBefore || attemptLeft, recordDeath = attemptLeft)
 
     /**
+     * The [heapPlan] that [stageCompile] uses: the RAM share is on with [HEAP_RAM_SHARE] or in
+     * [testMode], unless [markers] keep it off.
+     */
+    internal fun compileHeapPlan(
+        testMode: Boolean, totalMemBytes: Long, isSdxl: Boolean, component: String, markers: HeapMarkers,
+    ): HeapPlan = heapPlan(totalMemBytes, isSdxl, component, markers.disabled, enabled = HEAP_RAM_SHARE || testMode)
+
+    /**
      * Whether a failed compile runs once more with the whole heap on files. Never in [testMode]: the
      * failure is what the test is for, and the retry would write another 0.3 TB to flash.
      */
@@ -767,7 +775,7 @@ object Converter {
             attempt.delete()
         }
         var plan = if (heap) {
-            heapPlan(totalMem(context), model.isSdxl, component, markers.disabled, enabled = HEAP_RAM_SHARE || testMode)
+            compileHeapPlan(testMode, totalMem(context), model.isSdxl, component, markers)
         } else null
         if (plan != null) {
             report.record("Compiler heap plan for $component: $plan (RAM share disabled=${markers.disabled})" +

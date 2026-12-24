@@ -151,7 +151,8 @@ From the repository root:
   on: the SDXL UNet compile keeps part of its heap in RAM, which no compile has
   finished with yet ([ROADMAP.md](../ROADMAP.md) §2). It ignores the two marker
   files and does not retry a killed compile with the heap on files, and the
-  conversion report says so ("HEAP_RAM_TEST build"). ⚠ For our own test phone
+  conversion report says so ("HEAP_RAM_TEST build"). Its version ends in
+  `-preview-heaptest`, the only sign on the APK itself. ⚠ For our own test phone
   only, never to share; build the preview again without the property afterwards.
   Without the property, and in debug and release builds, the switch is off.
 

@@ -70,6 +70,8 @@ android {
             // Any value but true or false stops the build. After initWith, which copies release's fields.
             val heapRamTest = providers.gradleProperty("heapRamTest").getOrElse("false").toBooleanStrict()
             buildConfigField("boolean", "HEAP_RAM_TEST", heapRamTest.toString())
+            // Same APK path and application id as a preview to share: the version is what tells them apart.
+            if (heapRamTest) versionNameSuffix = "-preview-heaptest"
         }
     }
 
