@@ -332,12 +332,33 @@ def download(spec, cache_dir):
 # --------------------------------------------------------------------------- checkpoint
 
 
+def truncation_refusal(size, header_size, data_end):
+    """CheckpointInfo.truncationRefusal: why a file shorter than its header describes (a download
+    that stopped) cannot convert, or None. Without it the text encoders, and for SDXL the VAE, were
+    built before tplconv stopped on the first tensor that was not there."""
+    need = 8 + header_size + data_end
+    if size >= need:
+        return None
+    return ("This checkpoint file is incomplete (%d of %d MB): download or copy it again."
+            % (size // 1000000, (need + 999999) // 1000000))
+
+
 def read_header(path):
+    size = os.path.getsize(path)
     with open(path, "rb") as f:
-        n = struct.unpack("<Q", f.read(8))[0]
+        raw = f.read(8)
+        n = struct.unpack("<Q", raw)[0] if len(raw) == 8 else 0
         if n <= 0 or n > 100 * 1024 * 1024:
             raise Failure("%s does not look like a .safetensors file" % path)
-        return json.loads(f.read(n).decode("utf-8"))
+        refusal = truncation_refusal(size, n, 0)
+        if refusal:
+            raise Failure(refusal)
+        header = json.loads(f.read(n).decode("utf-8"))
+    ends = [t["data_offsets"][1] for k, t in header.items() if k != "__metadata__" and "data_offsets" in t]
+    refusal = truncation_refusal(size, n, max(ends, default=0))
+    if refusal:
+        raise Failure(refusal)
+    return header
 
 
 def detect_prediction(header):

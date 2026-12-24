@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.util.Log
 import java.io.File
 import java.io.OutputStream
@@ -236,6 +237,13 @@ object Converter {
         listOf(cacheDir, codeCacheDir) +
             if (running) emptyList()
             else listOf(File(noBackupFilesDir, WORK_DIR), File(noBackupFilesDir, VAE_WORK_DIR))
+
+    /** The size the document provider gives for [uri], or null: it need not give one. */
+    internal fun documentSize(context: Context, uri: Uri): Long? = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
+        }
+    }.getOrNull()
 
     /** A copy that cannot fit: megabytes it needs (rounded up) and megabytes free (rounded down). */
     data class NoRoom(val neededMb: Long, val freeMb: Long)

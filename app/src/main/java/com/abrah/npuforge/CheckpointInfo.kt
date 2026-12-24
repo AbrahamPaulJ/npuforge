@@ -169,8 +169,24 @@ object CheckpointInfo {
         else "This SDXL UNet takes $convInChannels input channels; npuforge converts SDXL checkpoints " +
             "with a 4-channel UNet input only."
 
-    /** Reads the header only: an 8-byte length then that many bytes of JSON. */
-    private fun readHeader(input: InputStream): JSONObject {
+    /**
+     * Why a file shorter than its header describes (a download that stopped) cannot convert, or
+     * null. Without it the text encoders, and for SDXL the VAE, were built before tplconv stopped
+     * on the first tensor that was not there. A null or zero [fileBytes] is a size the document
+     * provider did not give. pc/npuforge_pc.py truncation_refusal() uses the same text.
+     */
+    internal fun truncationRefusal(fileBytes: Long?, headerBytes: Long, dataEnd: Long): String? {
+        val need = 8 + headerBytes + dataEnd
+        if (fileBytes == null || fileBytes <= 0 || fileBytes >= need) return null
+        return "This checkpoint file is incomplete (${fileBytes / 1_000_000} of " +
+            "${(need + 999_999) / 1_000_000} MB): download or copy it again."
+    }
+
+    /**
+     * Reads the header only: an 8-byte length then that many bytes of JSON. With [fileBytes], the
+     * size of the whole file, one that is cut off is refused ([truncationRefusal]).
+     */
+    private fun readHeader(input: InputStream, fileBytes: Long? = null): JSONObject {
         val d = DataInputStream(input.buffered(1 shl 16))
         val raw = ByteArray(8).also { d.readFully(it) }
         var len = 0L
@@ -178,8 +194,18 @@ object CheckpointInfo {
         if (len <= 0 || len > 100L * 1024 * 1024) {
             throw Converter.Failure("this does not look like a .safetensors file")
         }
+        truncationRefusal(fileBytes, len, 0)?.let { throw Converter.Failure(it) }
         val json = ByteArray(len.toInt()).also { d.readFully(it) }
-        return JSONObject(String(json, Charsets.UTF_8))
+        val header = JSONObject(String(json, Charsets.UTF_8))
+        if (fileBytes != null) {
+            var dataEnd = 0L
+            for (key in header.keys()) {
+                val offsets = header.optJSONObject(key)?.optJSONArray("data_offsets") ?: continue
+                dataEnd = maxOf(dataEnd, offsets.optLong(1))
+            }
+            truncationRefusal(fileBytes, len, dataEnd)?.let { throw Converter.Failure(it) }
+        }
+        return header
     }
 
     /**
@@ -203,7 +229,8 @@ object CheckpointInfo {
         else model.componentDirectory
 
     fun inspect(context: Context, uri: Uri): Report {
-        val header = context.contentResolver.openInputStream(uri)?.use { readHeader(it) }
+        val size = Converter.documentSize(context, uri)
+        val header = context.contentResolver.openInputStream(uri)?.use { readHeader(it, size) }
             ?: throw Converter.Failure("cannot open the selected file")
         return inspectHeader(context, header)
     }
@@ -211,7 +238,7 @@ object CheckpointInfo {
     /** Rechecks the imported file, including conversions started outside the UI. */
     fun validate(context: Context, file: File, expectedModel: Model, clipSkip: Int = 2): Report {
         val report = file.inputStream().use {
-            inspectHeader(context, readHeader(it), clipDirectory(expectedModel, clipSkip))
+            inspectHeader(context, readHeader(it, file.length()), clipDirectory(expectedModel, clipSkip))
         }
         if (report.model != expectedModel) {
             throw Converter.Failure("The checkpoint is ${report.model.name}, not ${expectedModel.name}.")

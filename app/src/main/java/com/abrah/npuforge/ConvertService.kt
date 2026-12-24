@@ -403,7 +403,7 @@ class ConvertService : Service() {
             return START_NOT_STICKY
         }
         convertName = name
-        config = listOfNotNull(
+        fun describe(vPrediction: Boolean) = listOfNotNull(
             name,
             when (model) {
                 CheckpointInfo.Model.SD15 -> "SD 1.5"
@@ -420,10 +420,11 @@ class ConvertService : Service() {
             },
             loraSpecs.size.takeIf { it > 0 }?.let { getString(R.string.config_loras_baked, it) },
             if (model.isSdxl) null else getString(R.string.config_clip_skip, clipSkip),
-            if (requestedPredictionType == CheckpointInfo.PredictionType.V_PREDICTION) "V-pred" else null,
+            if (vPrediction) "V-pred" else null,
             target?.let { getString(R.string.config_target, targetLabel(it)) },
             if (exportFormat == Converter.ExportFormat.FOLDER) getString(R.string.config_export_folder) else null,
         ).joinToString(" · ")
+        config = describe(requestedPredictionType == CheckpointInfo.PredictionType.V_PREDICTION)
         getSystemService(NotificationManager::class.java).cancel(DONE_ID)
         val firstStage = getString(R.string.stage_import)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -540,6 +541,8 @@ class ConvertService : Service() {
                     )
                     val predictionType = requestedPredictionType ?: checkpointReport.predictionType
                         ?: CheckpointInfo.PredictionType.EPSILON
+                    // Named also when the file said so, not only when the user picked it.
+                    config = describe(predictionType == CheckpointInfo.PredictionType.V_PREDICTION)
                     diagnostic.record(
                         "Prediction type=$predictionType " +
                             if (requestedPredictionType != null) "(explicit)"
@@ -776,11 +779,7 @@ class ConvertService : Service() {
      * document provider gives for [uri] (`OpenableColumns.SIZE`; none given: the copy decides).
      */
     private fun requireRoomFor(uri: Uri, work: File, report: ConversionReport) {
-        val size = runCatching {
-            contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
-                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
-            }
-        }.getOrNull()
+        val size = Converter.documentSize(this, uri)
         val free = work.usableSpace
         report.record("Copy of ${displayName(uri)}: size=${size ?: "not given"} free=$free")
         Converter.importNoRoom(size, free)?.let {
