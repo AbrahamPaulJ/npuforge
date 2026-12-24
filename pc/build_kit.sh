@@ -19,7 +19,7 @@
 # holds unreleased asset work), curl, dpkg-deb, python3. Output: $OUT/npuforge-pc-kit-$VERSION.zip
 # (deterministic for the same inputs) and the staged tree in $OUT/stage.
 set -euo pipefail
-VERSION=1
+VERSION=2
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 : "${QNN_SDK_ROOT:?set QNN_SDK_ROOT to the QAIRT 2.50.0.260828 root}"

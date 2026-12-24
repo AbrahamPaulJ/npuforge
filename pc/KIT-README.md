@@ -1,4 +1,4 @@
-# npuforge PC kit 1
+# npuforge PC kit 2
 
 Converts Stable Diffusion 1.5 and SDXL single-file checkpoints into
 Nightmare Mobile exports on an x86_64 Linux PC (WSL works), for any Snapdragon
@@ -7,10 +7,10 @@ HTP target, without a phone. It is the npuforge Android app's conversion
 compiler replaced by QAIRT's x86_64 compiler.
 
 ```sh
-unzip npuforge-pc-kit-1.zip
-./npuforge-pc-kit-1/npuforge-pc targets
-./npuforge-pc-kit-1/npuforge-pc convert model.safetensors --target v79 --out exports/
-./npuforge-pc-kit-1/npuforge-pc inspect exports/model_v79.zip
+unzip npuforge-pc-kit-2.zip
+./npuforge-pc-kit-2/npuforge-pc targets
+./npuforge-pc-kit-2/npuforge-pc convert model.safetensors --target v79 --out exports/
+./npuforge-pc-kit-2/npuforge-pc inspect exports/model_v79.zip
 ```
 
 Requirements: an x86_64 Linux (any distribution; the kit carries its own

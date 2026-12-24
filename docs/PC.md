@@ -114,7 +114,7 @@ the graph identical by construction.
 ```sh
 export QNN_SDK_ROOT=~/qairt/qairt/2.50.0.260828 ANDROID_NDK_ROOT=~/android-ndk-r27c
 bash pc/build_native.sh             # x86_64 tplconv, componentconv, replay lib; aarch64 recorder
-bash pc/build_kit.sh                # stages and zips pc/build/kit/npuforge-pc-kit-1.zip
+bash pc/build_kit.sh                # stages and zips pc/build/kit/npuforge-pc-kit-2.zip
 ```
 
 `build_kit.sh` needs the app's complete assets (docs/BUILD.md), downloads the
