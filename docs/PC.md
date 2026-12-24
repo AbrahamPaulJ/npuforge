@@ -77,7 +77,7 @@ v68 implementation), so it takes the integer VAE too.
 | `--clip-skip 1\|2` | SD1.5 clip skip (default 2) |
 | `--sdxl-int-vae FOLDER` | None. Experimental: SDXL for a target without fp16, with the integer SDXL VAE's two recordings (`vae_encoder.qgr`, `vae_decoder.qgr`, not hosted). A plain UNet's float32 inputs and outputs become 16-bit integers. No phone has run the result |
 | `--prediction auto\|eps\|v` | Prediction type; `auto` reads the checkpoint (`modelspec.prediction_type`, `modelspec.predict_key`, then a `v_pred` tensor, [Prediction types](PREDICTION-TYPES.md)), then falls back to eps |
-| `--name`, `--out`, `--work`, `--keep-work`, `--cache` | Export name, folders; the SDXL VAE and downloads are cached per target in `~/.cache/npuforge-pc`. With `--work` the run makes its own folder (`npuforge-work-…`) inside the named one and deletes only that (kept with `--keep-work`); other files there are left alone. `--work` and `--out` must be separate folders, neither inside the other |
+| `--name`, `--out`, `--work`, `--keep-work`, `--cache` | Export name, folders; the SDXL VAE and downloads are cached per target in `~/.cache/npuforge-pc`. With `--work` the run makes its own folder (`npuforge-work-…`) inside the named one and deletes only that (kept with `--keep-work`); other files there are left alone, so it can also be the `--out` folder |
 
 The manifest (`swap_features.json`) is the app's schema 2 with
 `"producer":"npuforge-pc 1.0"`, `"soc":"pc-x86_64"` and the `target` block

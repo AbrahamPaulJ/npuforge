@@ -74,15 +74,26 @@ class WorkDirTest(unittest.TestCase):
             rc = pc.main(["convert", checkpoint or self.checkpoint, "--target", "v79", "--kit", self.root] + list(options))
         return rc, text.getvalue()
 
-    def test_work_and_out_that_are_the_same_or_nested_are_refused(self):
-        for out, work in (("X", "X"), ("X", "X/work"), ("X/exports", "X"), ("X", "X/../X")):
-            with self.subTest(out=out, work=work):
-                rc, text = self.convert("--out", self.path(out), "--work", self.path(work))
-                self.assertEqual(rc, 1)
-                self.assertIn("must be separate folders, neither inside the other", text)
-                self.assertFalse(os.path.exists(self.path("X")))
-        # A shared beginning of the name is not the same folder.
-        self.assertEqual(self.convert("--out", self.path("X"), "--work", self.path("X2"))[0], 0)
+    def test_work_and_out_that_are_the_same_or_nested_lose_nothing(self):
+        # With the same new folder for both, the finished export was deleted and "done" printed.
+        for i, (out, work) in enumerate((("X", "X"), ("X", "X/tmp"), ("X/exports", "X"))):
+            for new in (True, False):
+                with self.subTest(out=out, work=work, new=new):
+                    top = "%d%s" % (i, new)
+                    if not new:
+                        for folder in (out, work):
+                            write(self.path(top, folder, "old_v79.zip"))
+                    before = self.files()
+                    rc, text = self.convert("--out", self.path(top, out), "--work", self.path(top, work))
+                    self.assertEqual(rc, 0, text)
+                    self.assertEqual(self.files(), sorted(before + ["%s/%s/model_v79.zip" % (top, out)]))
+
+    def test_a_work_folder_in_the_current_one_needs_no_out(self):
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.root)
+        rc, text = self.convert("--work", "./tmp")
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(self.files(), ["model_v79.zip", "models/model.safetensors"])
 
     def test_a_folder_the_run_made_goes_again_and_the_export_stays(self):
         rc, text = self.convert("--out", self.path("exports"), "--work", self.path("a", "new one"))

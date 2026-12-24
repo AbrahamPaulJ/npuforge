@@ -827,8 +827,6 @@ def prepare_work(given, out_dir, name, keep=()):
     Without --work it is the kit's own <out>/.npuforge-work-<name>, emptied before each run, and
     refused when it holds one of this run's own files ([keep])."""
     if given:
-        if inside(given, out_dir) or inside(out_dir, given):
-            raise Failure("--work %s and --out %s must be separate folders, neither inside the other" % (given, out_dir))
         parent = os.path.realpath(given)
         if os.path.lexists(parent) and not os.path.isdir(parent):
             raise Failure("--work %s is a file; name a folder" % given)
@@ -1038,7 +1036,7 @@ def main(argv=None):
     c.add_argument("--sdxl-int-vae", metavar="FOLDER",
                    help="experimental: vae_encoder.qgr and vae_decoder.qgr of the integer SDXL VAE, for chips without fp16")
     c.add_argument("--inpaint-diff-file", help="a local copy of the inpainting difference instead of downloading it")
-    c.add_argument("--work", help="folder for the work files, separate from --out: the run makes its own folder in it and "
+    c.add_argument("--work", help="folder for the work files: the run makes its own folder in it and "
                                   "deletes only that one (default: <out>/.npuforge-work-<name>)")
     c.add_argument("--keep-work", action="store_true", help="keep packs, recordings and logs")
 
