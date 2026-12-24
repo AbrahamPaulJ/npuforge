@@ -22,6 +22,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 import zipfile
@@ -781,30 +782,49 @@ def sdxl_int_vae(job, folder, target):
 
 
 WORK_LOG = "conversion.log"  # the first file a run writes into its work directory
+WORK_PREFIX = "npuforge-work-"  # a run's own folder inside --work
 
 
-def prepare_work(work, given):
-    """Empties and creates the work directory; returns its path.
+def inside(path, folder):
+    """Whether [path] is [folder] or lies in it, links followed."""
+    path, folder = os.path.realpath(path), os.path.realpath(folder)
+    try:
+        return os.path.normcase(os.path.commonpath([path, folder])) == os.path.normcase(folder)
+    except ValueError:  # another drive on Windows
+        return False
 
-    ⚠ The work directory is deleted before a run and again after it. With `--work` ([given])
-    it used to be whatever folder was named: `--work /mnt/d/scratch`, `--work .` or the folder of
-    the checkpoints lost everything in them. A folder named with --work is now taken only when it
-    does not exist, is empty, or holds the conversion.log of an earlier run (kept with
-    --keep-work, or left by a run that was killed). The default folder is the kit's own."""
-    work = os.path.realpath(work)  # a link to a folder on another disk works; rmtree refuses a link
-    if given and os.path.lexists(work):
-        if not os.path.isdir(work):
-            raise Failure("--work %s is a file; name a new or empty folder" % work)
-        others = sorted(os.listdir(work))
-        if others and WORK_LOG not in others:
-            raise Failure(
-                "--work %s holds %d other file(s) or folder(s) (%s%s). The work directory is emptied before a "
-                "conversion and deleted after it, so it must be a new or empty folder, for example %s"
-                % (work, len(others), ", ".join(others[:3]), ", ..." if len(others) > 3 else "",
-                   os.path.join(work, "npuforge-work")))
-    shutil.rmtree(work, ignore_errors=True)
+
+def prepare_work(given, out_dir, name, keep=()):
+    """Makes this run's work directory. Returns (the directory, the --work folder if this run made it).
+
+    ⚠ The work directory is deleted after the run, and that used to be the folder named with `--work`
+    ([given]) itself: the checkpoints, an earlier export or the export just written went with it, with
+    exit code 0. A run now makes a folder of its own inside [given] and deletes only that one, so
+    nothing already in [given], or put there while it runs, is touched. A kept or killed run's folder
+    stays until the user deletes it.
+
+    Without --work it is the kit's own <out>/.npuforge-work-<name>, emptied before each run, and
+    refused when it holds one of this run's own files ([keep])."""
+    if given:
+        if inside(given, out_dir) or inside(out_dir, given):
+            raise Failure("--work %s and --out %s must be separate folders, neither inside the other" % (given, out_dir))
+        parent = os.path.realpath(given)
+        if os.path.lexists(parent) and not os.path.isdir(parent):
+            raise Failure("--work %s is a file; name a folder" % given)
+        made = not os.path.isdir(parent)
+        os.makedirs(parent, exist_ok=True)
+        old = [f for f in sorted(os.listdir(parent)) if f.startswith(WORK_PREFIX)]
+        if old:
+            log("%s holds %d folder(s) of earlier runs, which can be deleted: %s" % (parent, len(old), ", ".join(old[:3])))
+        return tempfile.mkdtemp(prefix=WORK_PREFIX, dir=parent), parent if made else None
+    work = os.path.join(out_dir, ".npuforge-work-" + name)
+    for path in keep:
+        if inside(path, work):
+            raise Failure("%s is in %s, which is emptied before a conversion; move it out first" % (path, work))
+    if os.path.lexists(work):
+        shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
-    return work
+    return work, None
 
 
 def convert(args):
@@ -824,9 +844,10 @@ def convert(args):
         loras.append((path, float(strength)))
     name = args.name or os.path.splitext(os.path.basename(ckpt))[0]
     out_dir = os.path.abspath(args.out)
-    os.makedirs(out_dir, exist_ok=True)
     cache = os.path.abspath(os.path.expanduser(args.cache))
-    work = prepare_work(args.work or os.path.join(out_dir, ".npuforge-work-" + name), bool(args.work))
+    keep = [ckpt, cache] + [path for path, _ in loras] + [p for p in (args.inpaint_diff_file, args.sdxl_int_vae) if p]
+    work, made_parent = prepare_work(args.work, out_dir, name, keep)
+    os.makedirs(out_dir, exist_ok=True)
     logf = open(os.path.join(work, WORK_LOG), "w")
     job = Job(kit, work, logf, args.keep_work)
     t_start = time.time()
@@ -905,6 +926,11 @@ def convert(args):
         logf.close()
         if not args.keep_work:
             shutil.rmtree(work, ignore_errors=True)
+            if made_parent:
+                try:
+                    os.rmdir(made_parent)  # only when empty
+                except OSError:
+                    pass
         else:
             log("work files kept in " + work)
 
@@ -916,7 +942,6 @@ def inspect(args):
     """Reports dspArch / socModel / VTCM of every context in an export zip or a .bin."""
     kit = Kit(args.kit)
     util = os.path.join(kit.qbin, "qnn-context-binary-utility")
-    import tempfile
     tmp = tempfile.mkdtemp(prefix="npuforge-inspect-")
     try:
         bins = []
@@ -992,8 +1017,8 @@ def main(argv=None):
     c.add_argument("--sdxl-int-vae", metavar="FOLDER",
                    help="experimental: vae_encoder.qgr and vae_decoder.qgr of the integer SDXL VAE, for chips without fp16")
     c.add_argument("--inpaint-diff-file", help="a local copy of the inpainting difference instead of downloading it")
-    c.add_argument("--work", help="work directory, a new or empty folder: it is emptied before the run and deleted "
-                                  "after it (default: <out>/.npuforge-work-<name>)")
+    c.add_argument("--work", help="folder for the work files, separate from --out: the run makes its own folder in it and "
+                                  "deletes only that one (default: <out>/.npuforge-work-<name>)")
     c.add_argument("--keep-work", action="store_true", help="keep packs, recordings and logs")
 
     i = sub.add_parser("inspect", help="report the HTP arch / SoC / VTCM of an export zip or context binary")
