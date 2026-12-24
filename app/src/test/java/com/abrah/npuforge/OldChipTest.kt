@@ -98,6 +98,42 @@ class OldChipTest {
     }
 
     @Test
+    fun sdxlIsRefusedOnThe8Gen1Family() {
+        // v69: the SDXL graphs and VAE contexts target v75. Normalized like the other chip checks.
+        for (soc in listOf("SM8450", "SM8475", " sm8450 ")) {
+            assertTrue(soc, OldChip.sdxlNeedsNewerChip(soc))
+        }
+        // v73 and newer, whatever their FP16 (phoneTakesSdxl refuses SM8635 and SM8735 itself); a
+        // chip too old to convert at all (unsupportedChip refuses it first); unknown chips.
+        for (soc in listOf("SM8550", "SM8635", "SM8735", "SM8650", "SM8750", "SM8850", "SM8350", "SM9999", "")) {
+            assertFalse(soc, OldChip.sdxlNeedsNewerChip(soc))
+        }
+        // One bound for the phone itself and for a target.
+        assertEquals(73, OldChip.SDXL_MIN_ARCH)
+        for (target in OldChip.Target.entries) {
+            if (target.arch < OldChip.SDXL_MIN_ARCH) assertFalse(target.id, OldChip.allowsSdxl(target))
+        }
+    }
+
+    @Test
+    fun the8Gen1SdxlRefusalComesBeforeTheCopyAndInTheUsersLanguage() {
+        // It stood after Converter.importFile (a 6.5 GB copy) as a hard-coded English sentence.
+        val service = File("src/main/java/com/abrah/npuforge/ConvertService.kt").readText()
+        val conversion = service.substringAfter("conversion = scope.launch")
+        val refusal = conversion.indexOf("OldChip.sdxlNeedsNewerChip(Build.SOC_MODEL)")
+        assertTrue(refusal >= 0)
+        assertTrue(refusal < conversion.indexOf("Converter.importFile("))
+        assertTrue(refusal < conversion.indexOf("work.deleteRecursively()"))
+        assertFalse(service.contains("SDXL needs Snapdragon"))
+        assertFalse(service.contains("socTier() == \"8gen1\""))
+        // The VAE build alone is refused too, and the form disables Convert with the same text.
+        assertEquals(2, Regex("R\\.string\\.sdxl_chip_too_old").findAll(service).count())
+        val form = File("src/main/java/com/abrah/npuforge/MainActivity.kt").readText()
+        assertTrue(form.contains("stringResource(R.string.sdxl_chip_too_old, Build.SOC_MODEL)"))
+        assertTrue(Regex("val canConvert = [^\\n]*\\n?[^\\n]*!sdxlChipTooOld").containsMatchIn(form))
+    }
+
+    @Test
     fun anImportedVaeDoesNotLiftTheSdxlRefusal() {
         // An FP16 VAE zip cannot run on these chips, the plain SDXL UNet is refused there too, and
         // an import is not checked for its tensor types. So no caller may weigh the VAE cache in

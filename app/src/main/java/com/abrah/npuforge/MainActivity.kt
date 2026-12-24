@@ -109,7 +109,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
@@ -232,12 +231,14 @@ internal fun convertDisabledReason(
     convertible: Boolean?,
     chipRefused: Boolean,
     sdxlRefused: Boolean,
+    sdxlChipTooOld: Boolean = false,
 ): String? = when {
     nameError != null -> "model name"
     convertible == null -> "checkpoint not inspected yet"
     !convertible -> "checkpoint not convertible"
     chipRefused -> "chip refused"
     sdxlRefused -> "SDXL refused: no fp16"
+    sdxlChipTooOld -> "SDXL refused: chip older than v${OldChip.SDXL_MIN_ARCH}"
     else -> null
 }
 
@@ -339,6 +340,9 @@ private fun ConvertScreen() {
     // Convert stays disabled, so the VAE download prompt is never reached.
     val sdxlRefusal = report?.model?.isSdxl == true && buildTarget == null &&
         !OldChip.phoneTakesSdxl(Build.SOC_MODEL)
+    // SDXL on a chip older than it converts for (the 8 Gen 1 family, OldChip.sdxlNeedsNewerChip):
+    // said up front too, so neither the VAE prompt nor the checkpoint copy is reached.
+    val sdxlChipTooOld = report?.model?.isSdxl == true && OldChip.sdxlNeedsNewerChip(Build.SOC_MODEL)
     // Export as a zip (default) or as a folder of the same files (Converter.ExportFormat). Kept
     // across checkpoints.
     var exportFormatId by rememberSaveable { mutableStateOf(Converter.ExportFormat.ZIP.id) }
@@ -708,6 +712,13 @@ private fun ConvertScreen() {
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+                if (sdxlChipTooOld) {
+                    Text(
+                        stringResource(R.string.sdxl_chip_too_old, Build.SOC_MODEL),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
 
                 Button(
                     onClick = { picker.launch("*/*") },
@@ -758,8 +769,11 @@ private fun ConvertScreen() {
                             }
                             Text(
                                 stringResource(
-                                    if (report?.predictionType == null) R.string.prediction_unknown_note
-                                    else R.string.prediction_detected_note,
+                                    when (report?.predictionSource) {
+                                        CheckpointInfo.PredictionSource.METADATA -> R.string.prediction_detected_note
+                                        CheckpointInfo.PredictionSource.V_PRED_KEY -> R.string.prediction_marker_note
+                                        null -> R.string.prediction_unknown_note
+                                    },
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1043,12 +1057,13 @@ private fun ConvertScreen() {
                     }
 
                     val disabledReason = convertDisabledReason(
-                        nameError, report?.convertible, chipRefusal != null, sdxlRefusal,
+                        nameError, report?.convertible, chipRefusal != null, sdxlRefusal, sdxlChipTooOld,
                     )
                     LaunchedEffect(disabledReason) {
                         Log.i(TAG, disabledReason?.let { "Convert disabled: $it" } ?: "Convert enabled")
                     }
-                    val canConvert = report?.convertible == true && chipRefusal == null && !sdxlRefusal
+                    val canConvert = report?.convertible == true && chipRefusal == null && !sdxlRefusal &&
+                        !sdxlChipTooOld
                     if (CheckpointInfo.suggestsPcKit(report?.model, canConvert)) {
                         Text(
                             stringResource(R.string.sdxl_pc_kit_hint),
@@ -1469,6 +1484,7 @@ fun UtilityScreen() {
     val importFailedStr = stringResource(R.string.import_failed)
     val vaeImportedStr = stringResource(R.string.vae_imported)
     val cacheClearedStr = stringResource(R.string.cache_cleared)
+    val cacheClearedRunningStr = stringResource(R.string.cache_cleared_running)
     val oldChipImportedStr = stringResource(R.string.oldchip_imported)
     val oldChipScope = rememberCoroutineScope()
     val oldChipSupported = remember { OldChip.supported(context) }
@@ -1525,27 +1541,13 @@ fun UtilityScreen() {
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             try {
-                val vaeDir = File(context.filesDir, "vae_sdxl").apply { mkdirs() }
-                val imported = mutableSetOf<String>()
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    ZipInputStream(input.buffered()).use { zip ->
-                        var entry = zip.nextEntry
-                        while (entry != null) {
-                            if (entry.name == "vae_encoder.bin" || entry.name == "vae_decoder.bin") {
-                                val out = File(vaeDir, entry.name)
-                                out.outputStream().use { zip.copyTo(it) }
-                                imported += entry.name
-                            }
-                            entry = zip.nextEntry
-                        }
-                    }
-                }
-                // The user's own contexts: used as they are, not rebuilt.
-                if (imported.size == 2) SdxlVae.markImported(context)
+                // The user's own contexts: used as they are, not rebuilt. The cached pair is
+                // replaced only by a zip that holds both files whole (SdxlVae.importZip).
+                val imported = context.contentResolver.openInputStream(uri)?.use {
+                    SdxlVae.importZip(SdxlVae.dir(context), it)
+                } ?: false
                 // The picker accepts any file type, so a zip without the VAE is not a success.
-                Toast.makeText(
-                    context, if (imported.size == 2) vaeImportedStr else importFailedStr, Toast.LENGTH_SHORT,
-                ).show()
+                Toast.makeText(context, if (imported) vaeImportedStr else importFailedStr, Toast.LENGTH_SHORT).show()
             } catch (_: Exception) {
                 Toast.makeText(context, importFailedStr, Toast.LENGTH_SHORT).show()
             }
@@ -1663,10 +1665,13 @@ fun UtilityScreen() {
             
             OutlinedButton(
                 onClick = {
-                    context.cacheDir.deleteRecursively()
-                    context.codeCacheDir.deleteRecursively()
-                    File(context.noBackupFilesDir, "conversion-work").deleteRecursively()
-                    Toast.makeText(context, cacheClearedStr, Toast.LENGTH_SHORT).show()
+                    // A running conversion keeps its work folders (Converter.clearable).
+                    val running = ConvertService.state.value is ConvertService.State.Running
+                    Converter.clearable(context.cacheDir, context.codeCacheDir, context.noBackupFilesDir, running)
+                        .forEach { it.deleteRecursively() }
+                    Toast.makeText(
+                        context, if (running) cacheClearedRunningStr else cacheClearedStr, Toast.LENGTH_SHORT,
+                    ).show()
                 },
                 modifier = Modifier.padding(top = 8.dp)
             ) {

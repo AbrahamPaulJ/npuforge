@@ -59,8 +59,32 @@ object CheckpointInfo {
                 "v", "v_prediction" -> V_PREDICTION
                 else -> null
             }
+
+            /**
+             * What a checkpoint says about its own prediction type and where, or null when it
+             * says nothing (the caller then takes epsilon). In this order:
+             * 1. [predictionType], the `modelspec.prediction_type` field (ModelSpec; kohya's
+             *    sd-scripts write it);
+             * 2. [predictKey], the `modelspec.predict_key` field that ComfyUI's checkpoint save
+             *    writes instead;
+             * 3. [vPredKey]: a tensor named `v_pred` among the weights. ComfyUI writes this empty
+             *    tensor for a v-prediction model, and its SDXL loader reads it as the only sign.
+             *
+             * ⚠ NoobAI-XL V-Pred 1.0 has the tensor and neither field (its header, 2026-12-24),
+             * so with the first field alone it converted as epsilon unless the user knew to
+             * change the choice: an hour's SDXL conversion for an export with broken images.
+             * A field with an unrecognised value is skipped, as before.
+             */
+            fun detect(
+                predictionType: String?, predictKey: String?, vPredKey: Boolean,
+            ): Pair<PredictionType, PredictionSource>? =
+                (fromMetadata(predictionType) ?: fromMetadata(predictKey))?.let { it to PredictionSource.METADATA }
+                    ?: if (vPredKey) V_PREDICTION to PredictionSource.V_PRED_KEY else null
         }
     }
+
+    /** Where a checkpoint states its prediction type ([PredictionType.detect]). */
+    enum class PredictionSource { METADATA, V_PRED_KEY }
 
     enum class Model(
         val templateDirectory: String,
@@ -121,9 +145,11 @@ object CheckpointInfo {
         val missing: List<String>,
         val architecture: String,
         val model: Model,
-        /** Null when the checkpoint has no recognised prediction metadata. */
+        /** Null when the checkpoint does not state its prediction type ([PredictionType.detect]). */
         val predictionType: PredictionType?,
         val fatal: String? = null,
+        /** Where [predictionType] was read; null with it. */
+        val predictionSource: PredictionSource? = null,
     ) {
         val convertible: Boolean get() = fatal == null && missing.isEmpty()
     }
@@ -200,8 +226,11 @@ object CheckpointInfo {
     }
 
     private fun inspectHeader(context: Context, header: JSONObject, clipDirectory: String? = null): Report {
-        val predictionType = PredictionType.fromMetadata(
-            header.optJSONObject("__metadata__")?.optString("modelspec.prediction_type"),
+        val metadata = header.optJSONObject("__metadata__")
+        val prediction = PredictionType.detect(
+            metadata?.optString("modelspec.prediction_type"),
+            metadata?.optString("modelspec.predict_key"),
+            header.optJSONObject("v_pred") != null,
         )
         var unetN = 0; var unetB = 0L
         var vaeN = 0; var vaeB = 0L
@@ -334,8 +363,9 @@ object CheckpointInfo {
             missing = missing,
             architecture = arch,
             model = model,
-            predictionType = predictionType,
+            predictionType = prediction?.first,
             fatal = fatal,
+            predictionSource = prediction?.second,
         )
     }
 }

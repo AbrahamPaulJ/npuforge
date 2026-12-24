@@ -219,6 +219,41 @@ object Converter {
             "\"features\":[" + features.joinToString(",") { "\"$it\"" } + "]}"
     }
 
+    /** A conversion's work folder under `noBackupFilesDir`, and the stand-alone VAE build's own. */
+    const val WORK_DIR = "conversion-work"
+    const val VAE_WORK_DIR = "vae-work"
+
+    /**
+     * What the Utility tab's "Clear Cache" deletes. ⚠ While a conversion or a VAE build runs
+     * ([running]) the work folders stay. The button deleted `conversion-work` whenever it was
+     * tapped, and the Utility tab is open during a conversion: that takes the copied checkpoint,
+     * the weight pack and the compiler's files from under the running tools, so the next stage
+     * finds no input (read from the code, 2026-12-24; not tried on a phone). With nothing
+     * running, both work folders go: `vae-work` was not in the list, so what a VAE build killed
+     * with its process left there stayed.
+     */
+    internal fun clearable(cacheDir: File, codeCacheDir: File, noBackupFilesDir: File, running: Boolean): List<File> =
+        listOf(cacheDir, codeCacheDir) +
+            if (running) emptyList()
+            else listOf(File(noBackupFilesDir, WORK_DIR), File(noBackupFilesDir, VAE_WORK_DIR))
+
+    /** A copy that cannot fit: megabytes it needs (rounded up) and megabytes free (rounded down). */
+    data class NoRoom(val neededMb: Long, val freeMb: Long)
+
+    /**
+     * Whether a file of [size] bytes can be copied where [free] bytes are free: null when it fits,
+     * else the two numbers for the message. A [size] that is null or not positive means the
+     * document provider did not give one (it need not): nothing is refused and the copy decides.
+     * ⚠ No margin is added on purpose: this refuses only a copy that is certain to fail, so a
+     * multi-GB copy does not run for minutes into a full disk. What the later stages need is
+     * checked where it is known ([heapStorageNeed]).
+     */
+    internal fun importNoRoom(size: Long?, free: Long): NoRoom? {
+        if (size == null || size <= 0 || free >= size) return null
+        val mb = 1_000_000L
+        return NoRoom((size + mb - 1) / mb, maxOf(free, 0) / mb)
+    }
+
     /**
      * Copies checkpoint or LoRA data into this conversion's work directory; [digest], when given,
      * hashes the bytes on the way (a baked LoRA's SHA-256 for the manifest, at no extra read).

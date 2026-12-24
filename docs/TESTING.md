@@ -27,7 +27,11 @@ Keep the environment outside source control.
 | Area                 | Coverage                                                                                                                                     |
 |----------------------|----------------------------------------------------------------------------------------------------------------------------------------------|
 | Weight conversion    | FP16/FP32 rounding, F64 inputs read as nearest FP32, convolution layout, attention reshaping, native/reference pack comparisons              |
+| Full disk            | `tplconv` stops with `cannot write` when a pack write fails: a preloaded `fwrite` that runs out of space after a byte budget (seeks and the truncate still work, as on a full file system) and `/dev/full` as the output (Linux only) |
 | PC kit precheck      | `pc/npuforge_pc.py` dtype check: F64 accepted, other dtypes refused; fp16 rejection log lines; SDXL `conv_in` refusal before any kit work; target table, `target_config` and `--target` lists with custom targets, also through `convert()` (standard library only, runs on Windows too) |
+| PC kit prediction    | `detect_prediction`: `modelspec.prediction_type`, then `modelspec.predict_key`, then a `v_pred` tensor (the NoobAI-XL V-Pred header), unrecognised values skipped, nothing guessed (standard library only, runs on Windows too) |
+| PC kit work folder   | `--work` takes a new folder, an empty one or an earlier run's own (it holds `conversion.log`); a folder with other files is refused before anything is deleted, also through `main()` with the checkpoint's own folder (standard library only, runs on Windows too) |
+| PC kit downloads     | `download()` with hosts made in the test, no network: a connection that closes early keeps the partial file for the next host and the next run, a `.part` that is already complete is checked without a request (a `Range` past the end is HTTP 416), wrong bytes of the full size are removed (standard library only, runs on Windows too) |
 | CLIP writer          | Quantization, QKV slicing, projection transpose, sparse recipe boundaries                                                                    |
 | LoRA                 | F16/F32 mappings, convolution/ResNet/embedding layers, stacked adapters, cache eviction, warning-and-continue behavior for unmatched tensors; a 4-channel `conv_in` delta on a 9-channel inpaint `conv_in` (channels 0 to 3 only, the mask channels bit for bit, other mismatches still fatal) |
 | Text-encoder LoRA    | `componentconv --lora` against `tools/te_lora_merge.py` byte for byte (F16/F32/BF16/F64 CLIPs, every encoding, fused q/k/v), real SD1.5/SDXL key maps for all keys and for the keys the shipped graphs read (compared with the shipped recipes when the generated assets are present) |
@@ -35,7 +39,7 @@ Keep the environment outside source control.
 | Text-encoder LoRA against diffusers | `tools/te_lora_merge.py` against diffusers and PEFT on tiny synthetic CLIPs, with wrong rows, sign and strength as controls; skipped when torch, transformers, diffusers, PEFT or accelerate is missing, as in public CI (runs on Windows too) |
 | VAE recipe authoring | Source attribution and ambiguous mappings after half-precision rounding                                                                      |
 | Compiler allocator   | Pooled small objects, alignment, calloc/realloc, C++ allocation, cross-thread use, foreign pointers and crash reporting                      |
-| App text             | `extra_sizes_note` in every shipped language names Nightmare Mobile 1.6.364 for 231-token prompts (512 × 512 only, the extra sizes at 77) with no stale "not yet" wording, and `Converter.kt` still writes the `long_prompt` block Nightmare parses (standard library only, runs on Windows too) |
+| App text             | `extra_sizes_note` in every shipped language names Nightmare Mobile 1.6.364 for 231-token prompts (512 × 512 only, the extra sizes at 77) with no stale "not yet" wording, and `Converter.kt` still writes the `long_prompt` block Nightmare parses; every language has every English text and plural with the same placeholders, `values-zh` equals `values-zh-rCN`, no em dash (standard library only, runs on Windows too) |
 | zstdpatch            | `apply(diff(a, b)) == b` on synthetic files and edge cases, frame header (content size, checksum), wrong base and bad patch rejected, zstd CLI interop; with the generated template assets present, each `template/res/*.zst` applied to the shipped lib gives the measured size and SHA-256; with python-zstandard installed (no compiler needed), every `res/*.zst` applies to the lib beside it, whatever its hash, so a re-typed lib with stale variant patches fails by name |
 | Template re-typing   | `tools/tpl_retype.py` (`pcb`) on a synthetic `model_tpl.cpp`: FC weights to per-channel int8 and their biases to per-channel int32 in the cpp and the recipe, a bias-free FC, untouched norms and activations, `--fcbias keep` refused, an FC input with no literal scale refused, `recipe.bin` encode/decode (and the shipped `template/recipe.bin` byte for byte; with the assets present, the asset copy equals it), the Python pack rule for the pair; with a C++ compiler, native `tplconv` byte parity |
 
@@ -97,6 +101,13 @@ errors. The seven skips, to run on the PC when touching what they cover:
   (also needs python-zstandard) and
   `test_zstdpatch.ZstdpatchTest.test_shipped_variant_patches_rebuild_the_measured_libs`:
   the generated SD1.5 template assets are not in the repository.
+
+⚠ Not measured on CI yet: the review of 2026-12-24 (ten commits after that run)
+added 34 host tests and 32 app tests, so the next run should show 189 host
+tests and 122 app tests. On the PC the new app tests passed in a standalone
+Kotlin compile of the sources (no Gradle), and the new host tests ran on
+Windows except `test_tplconv_full_disk`, which needs Linux with gcc and g++ and
+has not run anywhere.
 
 Only a run started by hand on `main` writes a cache (Gradle's); all others read it.
 

@@ -103,6 +103,7 @@
     <string name="export_vae">Экспорт SDXL VAE</string>
     <string name="import_vae">Импорт SDXL VAE</string>
     <string name="cache_cleared">Кэш и временные файлы очищены.</string>
+    <string name="cache_cleared_running">Кэш очищен. Временные файлы текущей конвертации сохранены.</string>
     <string name="vae_exported">SDXL VAE экспортирован.</string>
     <string name="vae_imported">SDXL VAE импортирован.</string>
     <string name="vae_not_found">SDXL VAE ещё нет. Он собирается при первой конвертации SDXL.</string>
@@ -136,6 +137,7 @@
     <string name="prediction_epsilon">Эпсилон</string>
     <string name="prediction_v">V-предсказание</string>
     <string name="prediction_detected_note">Определено по метаданным контрольной точки. Изменяйте только при ошибочных метаданных.</string>
+    <string name="prediction_marker_note">Определено по метке v_pred в контрольной точке. Изменяйте только при ошибочной метке.</string>
     <string name="prediction_unknown_note">В метаданных контрольной точки тип не указан. Эпсилон сохраняет прежнее поведение; выбирайте V-предсказание только для моделей, которым оно требуется.</string>
     <string name="download_source_title">Источник загрузки</string>
     <string name="download_source_note">Откуда загружаются SDXL VAE и разница inpainting. Выберите hf-mirror.com, если Hugging Face у вас медленный или заблокирован. При сбое загрузки также пробуется другой источник.</string>
@@ -180,6 +182,8 @@
     <string name="oldchip_imported">Инструменты для старых чипов установлены.</string>
     <string name="chip_unsupported">Чип этого телефона (%1$s) не может конвертировать модели: нужен NPU Snapdragon 8 Gen 1 или новее. Модели для других телефонов можно конвертировать на ПК.</string>
     <string name="sdxl_no_fp16">Для SDXL нужен NPU с поддержкой fp16, а у чипа этого телефона (%1$s) её нет. Он может конвертировать модели SD1.5.</string>
+    <string name="sdxl_chip_too_old">Для SDXL нужен Snapdragon 8 Gen 3 или новее. Чип этого телефона (%1$s) может конвертировать модели SD1.5.</string>
+    <string name="import_no_room">Для копирования этого файла нужно %1$d МБ свободного места, а свободно %2$d МБ. Освободите место и запустите конвертацию снова.</string>
     <string name="sdxl_pc_kit_hint">SDXL быстрее конвертируется на ПК с помощью набора npuforge PC kit и без интенсивной записи в память этого телефона.</string>
     <string name="export_as_label">Экспорт как</string>
     <string name="export_as_zip">Zip</string>

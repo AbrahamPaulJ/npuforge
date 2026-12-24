@@ -267,7 +267,12 @@ def sha256_file(path, chunk=1 << 22):
 
 
 def download(spec, cache_dir):
-    """Downloads a pinned Hugging Face file once (resuming, size + SHA-256 checked)."""
+    """Downloads a pinned Hugging Face file once (resuming, size + SHA-256 checked).
+
+    ⚠ Only a file of the full size is checked and, when wrong, removed. A connection that closes
+    early ends the read loop without an exception (http.client returns b"" there), and the
+    partial file used to be taken for the download, fail the check and be deleted: a 5 GB file on
+    a poor line never arrived. A partial file is now kept for the next host and the next run."""
     os.makedirs(cache_dir, exist_ok=True)
     dst = os.path.join(cache_dir, spec["name"])
     stamp = dst + ".sha256"
@@ -281,8 +286,15 @@ def download(spec, cache_dir):
     part = dst + ".part"
     last_err = None
     for host in HF_HOSTS:
+        have = os.path.getsize(part) if os.path.isfile(part) else 0
+        if have > spec["size"]:  # not this file: start again
+            os.remove(part)
+            have = 0
+        if have == spec["size"]:
+            # All bytes are here: a run stopped before the check below. Asking for the bytes
+            # after the last one gives HTTP 416 from every host, on every run.
+            break
         try:
-            have = os.path.getsize(part) if os.path.isfile(part) else 0
             req = urllib.request.Request("%s/%s" % (host, spec["path"]), headers={"User-Agent": "npuforge-pc"})
             if have:
                 req.add_header("Range", "bytes=%d-" % have)
@@ -300,6 +312,8 @@ def download(spec, cache_dir):
                     if pct // 10 != shown:
                         shown = pct // 10
                         print("    %d%%" % pct, flush=True)
+            if done < spec["size"]:
+                raise IOError("the connection closed after %d of %d bytes" % (done, spec["size"]))
             break
         except Exception as e:  # try the mirror, keeping the partial file
             last_err = e
@@ -325,13 +339,25 @@ def read_header(path):
         return json.loads(f.read(n).decode("utf-8"))
 
 
-def prediction_from_metadata(header):
-    v = ((header.get("__metadata__") or {}).get("modelspec.prediction_type") or "").strip().lower().replace("-", "_")
-    if v in ("epsilon", "epsilon_prediction"):
-        return "eps"
-    if v in ("v", "v_prediction"):
-        return "v"
-    return None
+def detect_prediction(header):
+    """What a checkpoint says about its prediction type: ("eps" or "v", where it says so), or
+    (None, None) when it says nothing. Same order as the app (CheckpointInfo.PredictionType.detect):
+    `modelspec.prediction_type` (ModelSpec; kohya's sd-scripts), `modelspec.predict_key` (what
+    ComfyUI's checkpoint save writes instead), then a tensor named `v_pred`: the empty tensor
+    ComfyUI writes for a v-prediction model and its SDXL loader reads as the only sign.
+
+    ⚠ NoobAI-XL V-Pred 1.0 has the tensor and neither field, so with the first field alone it
+    converted as epsilon unless --prediction v was given."""
+    meta = header.get("__metadata__") or {}
+    for field in ("modelspec.prediction_type", "modelspec.predict_key"):
+        v = str(meta.get(field) or "").strip().lower().replace("-", "_")
+        if v in ("epsilon", "epsilon_prediction"):
+            return "eps", "checkpoint metadata"
+        if v in ("v", "v_prediction"):
+            return "v", "checkpoint metadata"
+    if isinstance(header.get("v_pred"), dict):
+        return "v", "the checkpoint's v_pred tensor"
+    return None, None
 
 
 def detect_family(header):
@@ -686,11 +712,11 @@ def plan(args, kit, header):
         raise Failure("The checkpoint is %s, not %s." % (family, expected))
     # Checked as the family it is (CheckpointInfo.validate with the expected model).
     validate(kit, header, MODELS[expected], clip_dir)
-    prediction = args.prediction if args.prediction in ("eps", "v") else (prediction_from_metadata(header) or "eps")
+    detected, where = detect_prediction(header)
+    prediction = args.prediction if args.prediction in ("eps", "v") else (detected or "eps")
     return dict(model=model, inpaint_diff=inpaint_diff, swap_kept=swap_kept, swap_drop=swap_drop,
                 swap_inpaint=swap_inpaint, clip_skip=clip_skip, clip_dir=clip_dir, prediction=prediction,
-                prediction_source="explicit" if args.prediction in ("eps", "v") else
-                ("checkpoint metadata" if prediction_from_metadata(header) else "default"))
+                prediction_source="explicit" if args.prediction in ("eps", "v") else (where or "default"))
 
 
 def sdxl_vae(job, kit, cache, target):
@@ -754,6 +780,33 @@ def sdxl_int_vae(job, folder, target):
             for f in INT_VAE_FILES]
 
 
+WORK_LOG = "conversion.log"  # the first file a run writes into its work directory
+
+
+def prepare_work(work, given):
+    """Empties and creates the work directory; returns its path.
+
+    ⚠ The work directory is deleted before a run and again after it. With `--work` ([given])
+    it used to be whatever folder was named: `--work /mnt/d/scratch`, `--work .` or the folder of
+    the checkpoints lost everything in them. A folder named with --work is now taken only when it
+    does not exist, is empty, or holds the conversion.log of an earlier run (kept with
+    --keep-work, or left by a run that was killed). The default folder is the kit's own."""
+    work = os.path.realpath(work)  # a link to a folder on another disk works; rmtree refuses a link
+    if given and os.path.lexists(work):
+        if not os.path.isdir(work):
+            raise Failure("--work %s is a file; name a new or empty folder" % work)
+        others = sorted(os.listdir(work))
+        if others and WORK_LOG not in others:
+            raise Failure(
+                "--work %s holds %d other file(s) or folder(s) (%s%s). The work directory is emptied before a "
+                "conversion and deleted after it, so it must be a new or empty folder, for example %s"
+                % (work, len(others), ", ".join(others[:3]), ", ..." if len(others) > 3 else "",
+                   os.path.join(work, "npuforge-work")))
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    return work
+
+
 def convert(args):
     kit = Kit(args.kit)
     targets = parse_targets(args.target)
@@ -773,10 +826,8 @@ def convert(args):
     out_dir = os.path.abspath(args.out)
     os.makedirs(out_dir, exist_ok=True)
     cache = os.path.abspath(os.path.expanduser(args.cache))
-    work = os.path.abspath(args.work or os.path.join(out_dir, ".npuforge-work-" + name))
-    shutil.rmtree(work, ignore_errors=True)
-    os.makedirs(work)
-    logf = open(os.path.join(work, "conversion.log"), "w")
+    work = prepare_work(args.work or os.path.join(out_dir, ".npuforge-work-" + name), bool(args.work))
+    logf = open(os.path.join(work, WORK_LOG), "w")
     job = Job(kit, work, logf, args.keep_work)
     t_start = time.time()
     feats = "" if p["swap_kept"] is None else " features=[%s] drop=[%s]" % (",".join(p["swap_kept"]), p["swap_drop"])
@@ -931,7 +982,8 @@ def main(argv=None):
     c.add_argument("--lora", action="append", metavar="FILE[:STRENGTH]", help="bake a LoRA in (repeatable; not for Swap)")
     c.add_argument("--clip-skip", type=int, choices=[1, 2], default=2, help="SD1.5 text encoder clip skip (default 2)")
     c.add_argument("--prediction", choices=["auto", "eps", "v"], default="auto",
-                   help="prediction type; auto reads modelspec.prediction_type, else epsilon")
+                   help="prediction type; auto reads the checkpoint (modelspec.prediction_type, "
+                        "modelspec.predict_key, then a v_pred tensor), else epsilon")
     c.add_argument("--name", help="export name (default: the checkpoint's file name); the target id is appended")
     c.add_argument("--out", default=".", help="output directory for the zip(s)")
     c.add_argument("--kit", default=default_kit, help="PC kit directory (default: $NPUFORGE_PC_KIT or this script's directory)")
@@ -940,7 +992,8 @@ def main(argv=None):
     c.add_argument("--sdxl-int-vae", metavar="FOLDER",
                    help="experimental: vae_encoder.qgr and vae_decoder.qgr of the integer SDXL VAE, for chips without fp16")
     c.add_argument("--inpaint-diff-file", help="a local copy of the inpainting difference instead of downloading it")
-    c.add_argument("--work", help="work directory (default: <out>/.npuforge-work-<name>)")
+    c.add_argument("--work", help="work directory, a new or empty folder: it is emptied before the run and deleted "
+                                  "after it (default: <out>/.npuforge-work-<name>)")
     c.add_argument("--keep-work", action="store_true", help="keep packs, recordings and logs")
 
     i = sub.add_parser("inspect", help="report the HTP arch / SoC / VTCM of an export zip or context binary")

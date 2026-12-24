@@ -295,7 +295,7 @@ class ConvertService : Service() {
                     }
                     withContext(Dispatchers.IO) {
                         // Its own workspace: a conversion's conversion-work is never shared.
-                        val work = File(noBackupFilesDir, "vae-work").apply { deleteRecursively(); mkdirs() }
+                        val work = File(noBackupFilesDir, Converter.VAE_WORK_DIR).apply { deleteRecursively(); mkdirs() }
                         try {
                             // The VAE build compiles on this phone's NPU too ([chipRefusal]).
                             chipRefusal()?.let { throw Converter.Failure(it) }
@@ -303,6 +303,10 @@ class ConvertService : Service() {
                             // download (OldChip.phoneTakesSdxl).
                             if (!OldChip.phoneTakesSdxl(Build.SOC_MODEL)) {
                                 throw Converter.Failure(getString(R.string.sdxl_no_fp16, Build.SOC_MODEL))
+                            }
+                            // And no SDXL conversion would use it on an 8 Gen 1 (OldChip.sdxlNeedsNewerChip).
+                            if (OldChip.sdxlNeedsNewerChip(Build.SOC_MODEL)) {
+                                throw Converter.Failure(getString(R.string.sdxl_chip_too_old, Build.SOC_MODEL))
                             }
                             val diagnostic = ConversionReport(this@ConvertService, "SDXL VAE")
                             report = diagnostic
@@ -438,7 +442,7 @@ class ConvertService : Service() {
             var result: State = State.Idle
             // Active inputs, compiler backing files and outputs must survive
             // cache reclamation. This directory is cleaned explicitly below.
-            val work = File(noBackupFilesDir, "conversion-work")
+            val work = File(noBackupFilesDir, Converter.WORK_DIR)
             val wakeLock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "npuforge:conversion")
                 .apply { setReferenceCounted(false) }
@@ -473,6 +477,11 @@ class ConvertService : Service() {
                     if (model.isSdxl && targetId == null && !OldChip.phoneTakesSdxl(Build.SOC_MODEL)) {
                         throw Converter.Failure(getString(R.string.sdxl_no_fp16, Build.SOC_MODEL))
                     }
+                    // And for SDXL on an 8 Gen 1: its graphs and VAE contexts target v75, the chip is
+                    // v69 (OldChip.sdxlNeedsNewerChip). This stood after the copy, in English.
+                    if (model.isSdxl && OldChip.sdxlNeedsNewerChip(Build.SOC_MODEL)) {
+                        throw Converter.Failure(getString(R.string.sdxl_chip_too_old, Build.SOC_MODEL))
+                    }
                     work.deleteRecursively()
                     work.mkdirs()
                     diagnostic.record("Conversion workspace: ${work.absolutePath}")
@@ -485,18 +494,13 @@ class ConvertService : Service() {
 
                     step++
                     post(getString(R.string.stage_import))
+                    requireRoomFor(uri, work, diagnostic)
                     val ckpt = Converter.importFile(this@ConvertService, uri, File(work, "ckpt.safetensors")) { bytes ->
                         post(getString(R.string.stage_import), "${bytes / 1_000_000} MB")
                     }
 
                     step++
                     post(getString(R.string.stage_validate))
-                    if (model.isSdxl && Converter.socTier() == "8gen1") {
-                        // The SDXL graphs and VAE contexts target v75; 8 Gen 1 is v69.
-                        throw Converter.Failure(
-                            "SDXL needs Snapdragon 8 Gen 3 or newer. This phone (8 Gen 1) can convert SD1.5 models.",
-                        )
-                    }
                     if (targetId != null) {
                         val offered = OldChip.offered(this@ConvertService)
                         when {
@@ -539,8 +543,11 @@ class ConvertService : Service() {
                     diagnostic.record(
                         "Prediction type=$predictionType " +
                             if (requestedPredictionType != null) "(explicit)"
-                            else if (checkpointReport.predictionType != null) "(checkpoint metadata)"
-                            else "(default; metadata absent or unrecognised)",
+                            else when (checkpointReport.predictionSource) {
+                                CheckpointInfo.PredictionSource.METADATA -> "(checkpoint metadata)"
+                                CheckpointInfo.PredictionSource.V_PRED_KEY -> "(the checkpoint's v_pred tensor)"
+                                null -> "(default; the checkpoint does not say)"
+                            },
                     )
 
                     val bakedLoras = mutableListOf<SpeedLora.Baked>()
@@ -548,6 +555,7 @@ class ConvertService : Service() {
                         step++
                         post(getString(R.string.stage_lora))
                         val sha = MessageDigest.getInstance("SHA-256")
+                        requireRoomFor(u, work, diagnostic)
                         val file = Converter.importFile(
                             this@ConvertService, u, File(work, "lora_$idx.safetensors"), sha,
                         ) { bytes ->
@@ -762,6 +770,23 @@ class ConvertService : Service() {
             if (c.moveToFirst()) c.getString(0) else null
         }
     }.getOrNull() ?: uri.lastPathSegment.orEmpty()
+
+    /**
+     * Stops before a copy into [work] that cannot fit ([Converter.importNoRoom]), with the size the
+     * document provider gives for [uri] (`OpenableColumns.SIZE`; none given: the copy decides).
+     */
+    private fun requireRoomFor(uri: Uri, work: File, report: ConversionReport) {
+        val size = runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
+            }
+        }.getOrNull()
+        val free = work.usableSpace
+        report.record("Copy of ${displayName(uri)}: size=${size ?: "not given"} free=$free")
+        Converter.importNoRoom(size, free)?.let {
+            throw Converter.Failure(getString(R.string.import_no_room, it.neededMb, it.freeMb))
+        }
+    }
 
     /**
      * The refusal for a phone whose NPU is known to be older than conversion supports

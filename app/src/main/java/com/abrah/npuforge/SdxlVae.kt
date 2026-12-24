@@ -5,10 +5,13 @@ import android.os.Build
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import java.util.zip.ZipInputStream
 
 /**
  * The SDXL VAE encoder/decoder contexts, built ON THIS PHONE for its own HTP arch.
@@ -49,7 +52,8 @@ object SdxlVae {
 
     fun dir(context: Context, target: OldChip.Target? = null) =
         File(context.filesDir, if (target == null) "vae_sdxl" else "vae_sdxl_${target.id}")
-    private fun stamp(context: Context, target: OldChip.Target? = null) = File(dir(context, target), "built_for.txt")
+    private const val STAMP = "built_for.txt"
+    private fun stamp(context: Context, target: OldChip.Target? = null) = File(dir(context, target), STAMP)
 
     /** What a cache must have been built from: this phone's SoC, or an older-chip target and bundle. */
     internal fun key(target: OldChip.Target?, soc: String = Build.SOC_MODEL) =
@@ -62,8 +66,47 @@ object SdxlVae {
         return s == key(target) || (target == null && s == IMPORTED)
     }
 
-    /** Marks the current files as a user's own import (Utility tab). */
-    fun markImported(context: Context) = stamp(context).writeText(IMPORTED)
+    /**
+     * The Utility tab's import: replaces the contexts cached in [d] with the two [FILES] of a VAE
+     * zip read from [input], and stamps them [IMPORTED] (used as they are, not rebuilt). False,
+     * with the cache as it was, when the zip does not hold both or one is empty; an unreadable or
+     * cut-off zip throws, with the cache as it was too.
+     *
+     * ⚠ Unpacked beside the cache and swapped in only when both files are whole. The first
+     * version wrote each entry straight over the cached file: a zip with one of the two, or one
+     * cut off by a failed download, left a mixed or truncated pair under a stamp that still said
+     * ready, so every later SDXL export carried it and nothing rebuilt it.
+     */
+    internal fun importZip(d: File, input: InputStream): Boolean {
+        d.mkdirs()
+        val parts = FILES.associateWith { File(d, "$it.import") }
+        try {
+            val found = mutableSetOf<String>()
+            ZipInputStream(input.buffered()).use { zip ->
+                var entry = zip.nextEntry
+                while (entry != null) {
+                    parts[entry.name]?.let { part ->
+                        part.outputStream().use { zip.copyTo(it) }
+                        found += entry.name
+                    }
+                    entry = zip.nextEntry
+                }
+            }
+            if (found.size != FILES.size || parts.values.any { it.length() == 0L }) return false
+            // As in [ensure]: the stamp goes first, so a kill between the two renames leaves a
+            // cache that is rebuilt, not a mixed pair taken for ready.
+            File(d, STAMP).delete()
+            for ((name, part) in parts) {
+                val dest = File(d, name)
+                dest.delete()
+                if (!part.renameTo(dest)) throw IOException("could not replace $name")
+            }
+            File(d, STAMP).writeText(IMPORTED)
+            return true
+        } finally {
+            parts.values.forEach { it.delete() }
+        }
+    }
 
     /**
      * For the prompt: download size, and the build time. Measured on an idle S25 Ultra (v79,

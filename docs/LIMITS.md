@@ -59,7 +59,10 @@ The whole VAE build in the app, download included, took 21.4 min. Up to
 load on v73 phones: the UNet ran and the decode failed with `Request feature
 arch with value 75 unsupported` (Nightmare #160, SM8735). A cache without a
 matching stamp, such as those downloaded contexts, is rebuilt; a VAE zip
-imported in the Utility tab is used as is. Both VAE graphs are included, even
+imported in the Utility tab is used as is. The import replaces the cached pair
+only when the zip holds both files whole (`SdxlVae.importZip`): before
+2026-12-24 a zip with one of the two, or one cut off by a failed download,
+overwrote the cached files and left them marked ready. Both VAE graphs are included, even
 for a text-to-image workload that uses only the decoder; the phone-built
 encoder has not yet been exercised by an img2img or inpaint render. Phones
 without fp16 (SM8735, SM8635, SM7635, SM7675, SM7750) cannot compile the FP16 SDXL VAE: QAIRT rejects
@@ -104,10 +107,12 @@ decoder is slower: 1.6 to 2.5 s per 1024 px decode against 1.2 to 1.3 s.
 
 Prediction type is a checkpoint/runtime contract, not a QAIRT version or graph
 conversion option. NPuForge reads `modelspec.prediction_type` when it is `v` or
-`epsilon`, and also accepts the common `v_prediction` spelling. The conversion
-screen always exposes an override because this optional metadata is absent or
-wrong in some community checkpoints. Missing or unrecognised metadata defaults
-to epsilon, preserving exports made before 1.0.8.
+`epsilon` (also the common `v_prediction` spelling), then ComfyUI's
+`modelspec.predict_key`, then the empty `v_pred` tensor that ComfyUI writes
+into a v-prediction checkpoint and that NoobAI-XL V-Pred carries as its only
+sign. The conversion screen always exposes an override because these optional
+signs are absent or wrong in some community checkpoints. A checkpoint that says
+nothing defaults to epsilon, preserving exports made before 1.0.8.
 
 A v-prediction export contains an empty root entry named `V_PRED`. Compatible
 LocalDream-based runtimes use it to launch with `--use_v_pred`; epsilon exports
@@ -485,6 +490,16 @@ of adapter effect and broader adapter coverage remain outstanding.
   asked for about 1.3 GB; that run passed only because space had been freed
   first. The gates are those peaks plus margin, from one checkpoint. The SDXL
   VAE source download still checks only its own size plus 1 GB.
+- **The copy of a checkpoint or LoRA checks its own size first** (the size the
+  document provider gives; none given, the copy decides) and stops with the
+  megabytes needed and free (`Converter.importNoRoom`). It adds no margin: it
+  only refuses a copy that is certain to fail. ⚠ A conversion can still run
+  out of space later (the weight pack, a compile without the storage-backed
+  heap): the tool then fails with its own message and the report keeps what it
+  could write. Before 2026-12-24 a disk that filled during a conversion could
+  close the app with no message, because the report's own write error replaced
+  the failure (`ReportLines`), and `tplconv` did not notice a failed write at
+  all (it left a full-size pack with zeros and exit status 0).
 - **An SDXL conversion with the all-files heap writes about 0.3 TB to the
   phone's flash.** Measured on the S25 Ultra in the app (WAI-REALISM-Illustrious
   v1.0, VAE already cached, 2026-12-01,
@@ -551,7 +566,11 @@ of adapter effect and broader adapter coverage remain outstanding.
   and the compiler then exited at once (field report, 27 September). 1.0.5
   restores them. Field result, 28 September: an 8 GB SM8450 converted SD1.5
   models and inpainted in Nightmare Mobile with the test build. SDXL is refused
-  on these chips. Snapdragon 888 (v68) stays unsupported.
+  on these chips (`OldChip.sdxlNeedsNewerChip`): since 2026-12-24 when the
+  checkpoint is picked, with Convert disabled, in the app's three languages.
+  Before that the form offered to prepare the SDXL VAE, the service copied the
+  whole checkpoint and only then refused, in English. Snapdragon 888 (v68)
+  stays unsupported.
 - **Chips known to be older than v69 are refused before a conversion starts**
   (`OldChip.unsupportedChip`): the v68 and v66 parts in QAIRT's device table
   (SM8350 / 888, SM8325, SM7325 / 778G, SM7350 / 780G, SM7315, SM8250 / 865
