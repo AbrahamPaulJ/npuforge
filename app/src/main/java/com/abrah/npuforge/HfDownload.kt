@@ -49,6 +49,22 @@ object HfDownload {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_SOURCE, source.name).apply()
     }
 
+    /** What [fetch] does with the bytes a `.part` file already holds ([have]). */
+    internal enum class Have { COMPLETE, RESTART, RESUME }
+
+    /**
+     * ⚠ A `.part` that already holds every byte must not be resumed: the request would ask for
+     * `bytes=<size>-`, which every host answers with HTTP 416, so [fetch] failed after
+     * [MAX_STALLS] attempts and kept the file, on every later run too. It is left complete when
+     * the app is stopped, or Cancel is tapped, while the caller checks the SHA-256 after the last
+     * byte arrived (the SDXL VAE source, the older-chip tools). A longer one is not this file.
+     */
+    internal fun have(partLength: Long, expectedSize: Long?): Have = when {
+        expectedSize == null || partLength < expectedSize -> Have.RESUME
+        partLength == expectedSize -> Have.COMPLETE
+        else -> Have.RESTART
+    }
+
     /** [path] is `<owner>/<repo>/resolve/<revision>/<file>`. Returns the `.part` file, complete. */
     suspend fun fetch(
         context: Context,
@@ -64,6 +80,11 @@ object HfDownload {
         var attempt = 0
         while (true) {
             currentCoroutineContext().ensureActive()
+            when (have(part.length(), expectedSize)) {
+                Have.COMPLETE -> return part
+                Have.RESTART -> part.delete()
+                Have.RESUME -> {}
+            }
             val before = part.length()
             val host = hosts[attempt++ % hosts.size]
             try {
