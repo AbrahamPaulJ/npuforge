@@ -35,12 +35,17 @@ multi-target run converts the weights once and repeats only the compile.
 | `v75` | v75 | 57 | 8 MB | yes | 8 Gen 3 (SM8650) |
 | `v73` | v73 | 43 | 8 MB | yes | 8 Gen 2 (SM8550) |
 | `v73_2mb` | v73 | 68 | 2 MB | no | 8s Gen 3 (SM8635): integer SD1.5 VAE |
-| `v73_nofp16` | v73 | 85 | 8 MB (assumed) | no | 8s Gen 4 (SM8735): integer SD1.5 VAE |
+| `v73_nofp16` | v73 | 85 | 8 MB | no | 8s Gen 4 (SM8735): integer SD1.5 VAE. The 8 MB is as read on a real SM8735 by Nightmare Mobile's device probe (`DeviceProbe.kt`) |
 | `v69` | v69 | 36 | 8 MB | yes | 8 Gen 1 / 8+ Gen 1 |
 | `v68` | v68 | 30 | 8 MB | no | 888; experimental, unsupported by the app: integer SD1.5 VAE |
 
 `custom:arch=<n>,soc=<n>[,vtcm=<MB>][,fp16=0|1]` compiles for anything else
-QAIRT 2.50 accepts. SoC models and VTCM come from `OldChip.kt` and the
+QAIRT 2.50 accepts, alone or inside the `--target` list
+(`--target v79,custom:arch=73,soc=68,vtcm=4,fp16=0`; ids never contain `=`, so
+a plain id after the custom spec starts a new target). Kit 1 as hosted cannot
+take a custom spec at all: it split `--target` on every comma and refused
+`custom:arch=73` as incomplete. Fixed in `npuforge_pc.py` after kit 1
+(`tests/test_pc_targets.py`); a kit built from this tree has the fix. SoC models and VTCM come from `OldChip.kt` and the
 integer-VAE work; QAIRT's generator validates them. An export runs on the
 target chip and is expected to run on newer ones (as for the app's older-chip
 builds); only the targets below were measured.
@@ -118,7 +123,9 @@ Host checks, 1 December 2026, and one phone check. Details in
   prompts bit-identically to the phone's own export of the same checkpoint
   ([notes/2026-12-01-phone-tests-3.md](../notes/2026-12-01-phone-tests-3.md) §3).
   No PC-built SDXL, Swap, inpaint or older-arch export has been loaded on a
-  phone yet.
+  phone yet. Never compiled, on any host: the SD1.5 Swap UNet for
+  SoC 85 (`v73_nofp16`) or SoC 68 (`v73_2mb`), and the inpaint UNet for SoC 68
+  (the inpaint UNet for SoC 85 compiled, below).
 
 - Packs and CLIP files from the kit's x86 converters were byte-identical to the
   APK's own converters (run under qemu) for DreamShaper 8 and sd_xl_base_1.0,

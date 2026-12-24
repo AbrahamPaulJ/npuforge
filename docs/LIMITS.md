@@ -574,8 +574,13 @@ Limits:
   to 306 ms, so a 20-step render takes about 8.7 s against 4.7 s while the HTP
   runs at full clock. That is a 2 MB tiling run on an 8 MB v79 and says
   nothing about speed on a real SM8635. Not measured: a correct render on
-  an SM8735 or SM8635 (the SM8735 renders in GitHub #16 ignored the prompt),
-  and the SD1.5 inpaint and Swap UNets for SoC 68 or 85.
+  an SM8735 or SM8635 (the SM8735 renders in GitHub #16 ignored the prompt).
+  The SD1.5 inpaint UNet compiled for SoC 85 on the PC kit (2026-12-01,
+  dspArch / socModel / VTCM 73 / 85 / 8; 619 s for v79 and v73_nofp16
+  together, 5.2 GB peak RSS;
+  [notes/2026-12-01-pc-conversion.md](../notes/2026-12-01-pc-conversion.md)).
+  Never compiled: the SD1.5 Swap UNet for SoC 85 or SoC 68, and the inpaint
+  UNet for SoC 68.
 - **Full SD1.5 export, measured in the app** (S25 Ultra, DreamShaper 8,
   2026-12-01, [notes/2026-12-01-oldchip-e2e.md](../notes/2026-12-01-oldchip-e2e.md)):
   *Build for v73* took 203.6 s against 176.6 s for the phone's own export,

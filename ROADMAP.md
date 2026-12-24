@@ -88,7 +88,14 @@ the `tplconv` key-prefix patch with a test, FP8 checkpoints, Anima LoRA keys.
   need a tester. The "v73, 2 MB" build is 3.5 times slower to convert and
   about twice as slow to run on a v79; the build-for text could say it is for
   the 8s Gen 3 only.
-- Inpaint and Swap UNets for SoC 68 or 85: never compiled.
+- The SD1.5 inpaint UNet compiled for SoC 85 on the PC kit (2026-12-01,
+  73 / 85 / 8, 619 s for v79 and v73_nofp16 together, 5.2 GB peak RSS,
+  notes/2026-12-01-pc-conversion.md). Never compiled: the Swap UNet for SoC 85
+  or SoC 68, and the inpaint UNet for SoC 68. Projection, from reading the
+  templates: SoC 68 at 2 MB is the build that could fail, because the HTP
+  compiler once refused a Slice of a graph input larger than VTCM ("not
+  sufficiently tiled to fit in TCM", 2026-09-29) and the Swap UNet's
+  ControlNet `res_0` input is about 2.6 MB.
 
 ### 7. Smaller follow-ups from the 1 December phone tests
 
