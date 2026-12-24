@@ -1,6 +1,6 @@
 """tplconv when the pack cannot be written (a full disk).
 
-Until 1.0.14 no fwrite of the pack was checked. On a full file system the large direct writes
+Before 2026-12-24 no fwrite of the pack was checked. On a full file system the large direct writes
 failed, stdio dropped their bytes, the next seek succeeded and the closing ftruncate() stretched the
 file to its full size: exit status 0 and a pack whose later weights were zero. The app and the PC kit
 only ask for a pack that is not empty, so they compiled it. Three cases:

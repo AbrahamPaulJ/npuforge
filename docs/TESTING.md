@@ -102,6 +102,13 @@ errors. The seven skips, to run on the PC when touching what they cover:
   `test_zstdpatch.ZstdpatchTest.test_shipped_variant_patches_rebuild_the_measured_libs`:
   the generated SD1.5 template assets are not in the repository.
 
+⚠ Not measured on CI yet: the review of 2026-12-24 (ten commits after that run)
+added 34 host tests and 32 app tests, so the next run should show 189 host
+tests and 122 app tests. On the PC the new app tests passed in a standalone
+Kotlin compile of the sources (no Gradle), and the new host tests ran on
+Windows except `test_tplconv_full_disk`, which needs Linux with gcc and g++ and
+has not run anywhere.
+
 Only a run started by hand on `main` writes a cache (Gradle's); all others read it.
 
 ## Text-encoder LoRA against diffusers
