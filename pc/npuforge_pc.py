@@ -267,7 +267,12 @@ def sha256_file(path, chunk=1 << 22):
 
 
 def download(spec, cache_dir):
-    """Downloads a pinned Hugging Face file once (resuming, size + SHA-256 checked)."""
+    """Downloads a pinned Hugging Face file once (resuming, size + SHA-256 checked).
+
+    ⚠ Only a file of the full size is checked and, when wrong, removed. A connection that closes
+    early ends the read loop without an exception (http.client returns b"" there), and the
+    partial file used to be taken for the download, fail the check and be deleted: a 5 GB file on
+    a poor line never arrived. A partial file is now kept for the next host and the next run."""
     os.makedirs(cache_dir, exist_ok=True)
     dst = os.path.join(cache_dir, spec["name"])
     stamp = dst + ".sha256"
@@ -281,8 +286,15 @@ def download(spec, cache_dir):
     part = dst + ".part"
     last_err = None
     for host in HF_HOSTS:
+        have = os.path.getsize(part) if os.path.isfile(part) else 0
+        if have > spec["size"]:  # not this file: start again
+            os.remove(part)
+            have = 0
+        if have == spec["size"]:
+            # All bytes are here: a run stopped before the check below. Asking for the bytes
+            # after the last one gives HTTP 416 from every host, on every run.
+            break
         try:
-            have = os.path.getsize(part) if os.path.isfile(part) else 0
             req = urllib.request.Request("%s/%s" % (host, spec["path"]), headers={"User-Agent": "npuforge-pc"})
             if have:
                 req.add_header("Range", "bytes=%d-" % have)
@@ -300,6 +312,8 @@ def download(spec, cache_dir):
                     if pct // 10 != shown:
                         shown = pct // 10
                         print("    %d%%" % pct, flush=True)
+            if done < spec["size"]:
+                raise IOError("the connection closed after %d of %d bytes" % (done, spec["size"]))
             break
         except Exception as e:  # try the mirror, keeping the partial file
             last_err = e
