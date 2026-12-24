@@ -26,6 +26,9 @@ import time
 import urllib.request
 import zipfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import graphrec_int_io  # noqa: E402
+
 VERSION = "1.0"
 PRODUCER = "npuforge-pc " + VERSION
 QAIRT = "2.50.0.260828"
@@ -48,6 +51,9 @@ class Target:
 # Contexts run on their own arch or newer. Only v79 has been loaded on a phone from a PC
 # build so far; see docs/PC.md for what each row has been measured on.
 TARGETS = [
+    # QAIRT 2.50 names SoC 103 SM8975. ⚠ The SoC number decides the HTP: arch 85 with SoC 87 compiled a v81 context.
+    Target("v85", 85, 103, 8, chips="SM8975 (8 Elite Gen 6)",
+           note="UNTESTED: compiles on a PC, no phone has loaded one; SD1.5 only so far"),
     Target("v81", 81, 87, 8, chips="SM8850 (8 Elite Gen 5)"),
     Target("v79", 79, 69, 8, chips="SM8750 (8 Elite)"),
     Target("v75", 75, 57, 8, chips="SM8650 (8 Gen 3)"),
@@ -711,6 +717,32 @@ def sdxl_vae(job, kit, cache, target):
     return files
 
 
+INT_VAE_FILES = ("vae_encoder.qgr", "vae_decoder.qgr")
+
+
+def check_sdxl_targets(targets, int_vae):
+    """SDXL needs v73 or newer. A chip without fp16 also needs --sdxl-int-vae: the fp16 VAE is refused there (#13)."""
+    for t in targets:
+        if t.arch < 73:
+            raise Failure("SDXL needs a v73-or-newer target; %s cannot take SDXL models." % t.id)
+        if t.fp16:
+            continue
+        if not int_vae:
+            raise Failure("%s has no fp16 support, which the SDXL VAE needs; it cannot take SDXL models "
+                          "(experimental: --sdxl-int-vae FOLDER with an integer VAE's recordings)." % t.id)
+        for f in INT_VAE_FILES:
+            if not os.path.isfile(os.path.join(int_vae, f)):
+                raise Failure("--sdxl-int-vae: no %s in %s" % (f, int_vae))
+
+
+def sdxl_int_vae(job, folder, target):
+    """The fixed SDXL VAE as an integer graph (docs/LIMITS.md): recordings made once, compiled per target."""
+    out = os.path.join(job.work, "sdxl_int_vae_" + target.id)
+    return [job.timed("integer SDXL VAE %s compile (%s)" % (f[:-4], target.id), job.compile,
+                      os.path.join("components_sdxl", f[:-4]), os.path.join(folder, f), f[:-4], target, out)
+            for f in INT_VAE_FILES]
+
+
 def convert(args):
     kit = Kit(args.kit)
     targets = parse_targets(args.target)
@@ -718,9 +750,8 @@ def convert(args):
     header = read_header(ckpt)
     p = plan(args, kit, header)
     model = p["model"]
-    for t in targets:
-        if model.is_sdxl and (t.arch < 73 or not t.fp16):
-            raise Failure("SDXL needs a v73-or-newer target with fp16 support; %s cannot take SDXL models." % t.id)
+    if model.is_sdxl:
+        check_sdxl_targets(targets, args.sdxl_int_vae)
     loras = []
     for spec in args.lora or []:
         path, _, strength = spec.rpartition(":") if re.search(r":-?[0-9.]+$", spec) else (spec, "", "1.0")
@@ -772,11 +803,20 @@ def convert(args):
         if not args.keep_work:
             os.remove(pack)
 
+        # Plain SDXL has float32 inputs and outputs, whose Convert ops a chip without fp16 refuses; SDXL Swap has none.
+        int_qgr = qgr
+        if model.is_sdxl and any(not t.fp16 for t in targets):
+            int_qgr = os.path.join(work, "unet_int.qgr")
+            changed = job.timed("UNet inputs and outputs as 16-bit integers", graphrec_int_io.integer_io, qgr, int_qgr)
+            logf.write("integer inputs and outputs: %s\n" % (changed or "already"))
+            log("  WARNING: integer SDXL VAE. Not run on a phone; it needs a Nightmare Mobile version that reads the "
+                "SDXL VAE's data type, and an older one must not import this zip.")
+
         results = []
         for t in targets:
             tout = os.path.join(work, "out_" + t.id)
             if model.is_sdxl:
-                enc, dec = sdxl_vae(job, kit, cache, t)
+                enc, dec = sdxl_vae(job, kit, cache, t) if t.fp16 else sdxl_int_vae(job, args.sdxl_int_vae, t)
                 os.makedirs(tout, exist_ok=True)
                 for f in (enc, dec):
                     shutil.copyfile(f, os.path.join(comps, os.path.basename(f)))
@@ -785,7 +825,8 @@ def convert(args):
                     tdir, rec = vae_recordings[(not t.fp16, comp)]
                     out = job.timed("%s compile (%s)" % (comp, t.id), job.compile, tdir, rec, comp, t, tout)
                     shutil.move(out, os.path.join(comps, comp + ".bin"))
-            unet = job.timed("UNet compile (%s)" % t.id, job.compile, model.template, qgr, "unet", t, tout)
+            unet = job.timed("UNet compile (%s)" % t.id, job.compile, model.template, qgr if t.fp16 else int_qgr,
+                             "unet", t, tout)
             zip_name = name if name.endswith("_" + t.id) else "%s_%s" % (name, t.id)
             zip_path = os.path.join(out_dir, zip_name + ".zip")
             m = markers(kit, model, p["swap_kept"], p["prediction"], t, "pc-x86_64")
@@ -884,6 +925,8 @@ def main(argv=None):
     c.add_argument("--kit", default=default_kit, help="PC kit directory (default: $NPUFORGE_PC_KIT or this script's directory)")
     c.add_argument("--cache", default=os.environ.get("NPUFORGE_PC_CACHE", "~/.cache/npuforge-pc"),
                    help="downloads and the SDXL VAE contexts (default ~/.cache/npuforge-pc)")
+    c.add_argument("--sdxl-int-vae", metavar="FOLDER",
+                   help="experimental: vae_encoder.qgr and vae_decoder.qgr of the integer SDXL VAE, for chips without fp16")
     c.add_argument("--inpaint-diff-file", help="a local copy of the inpainting difference instead of downloading it")
     c.add_argument("--work", help="work directory (default: <out>/.npuforge-work-<name>)")
     c.add_argument("--keep-work", action="store_true", help="keep packs, recordings and logs")

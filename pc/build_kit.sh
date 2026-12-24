@@ -3,7 +3,7 @@
 # x86_64 Linux (any distribution: the kit carries its own glibc; WSL included).
 #
 #   kit.json, manifest.json (every file with size and SHA-256), README.md, npuforge-pc
-#   npuforge_pc.py           the CLI
+#   npuforge_pc.py           the CLI (graphrec_int_io.py beside it)
 #   bin/                     tplconv, componentconv (launchers), qemu-aarch64 (static, Ubuntu)
 #   arm/                     graphrec_record, aload_run (aarch64, static bionic; run by qemu)
 #   x86/                     the x86_64 programs: tplconv, componentconv, QAIRT generator, utility
@@ -104,7 +104,7 @@ for d in template template_inpaint template_swap template_sdxl template_sdxl_swa
   cp -r "$ASSETS/$d" "$STAGE/assets/"
 done
 
-cp "$HERE/npuforge_pc.py" "$STAGE/"
+cp "$HERE/npuforge_pc.py" "$HERE/graphrec_int_io.py" "$STAGE/"
 cat > "$STAGE/npuforge-pc" <<'EOF'
 #!/bin/sh
 # npuforge PC kit launcher: runs the CLI with this kit.
