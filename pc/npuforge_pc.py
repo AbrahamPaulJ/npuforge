@@ -768,6 +768,33 @@ def sdxl_int_vae(job, folder, target):
             for f in INT_VAE_FILES]
 
 
+WORK_LOG = "conversion.log"  # the first file a run writes into its work directory
+
+
+def prepare_work(work, given):
+    """Empties and creates the work directory; returns its path.
+
+    ⚠ The work directory is deleted before a run and again after it. With `--work` ([given])
+    it used to be whatever folder was named: `--work /mnt/d/scratch`, `--work .` or the folder of
+    the checkpoints lost everything in them. A folder named with --work is now taken only when it
+    does not exist, is empty, or holds the conversion.log of an earlier run (kept with
+    --keep-work, or left by a run that was killed). The default folder is the kit's own."""
+    work = os.path.realpath(work)  # a link to a folder on another disk works; rmtree refuses a link
+    if given and os.path.lexists(work):
+        if not os.path.isdir(work):
+            raise Failure("--work %s is a file; name a new or empty folder" % work)
+        others = sorted(os.listdir(work))
+        if others and WORK_LOG not in others:
+            raise Failure(
+                "--work %s holds %d other file(s) or folder(s) (%s%s). The work directory is emptied before a "
+                "conversion and deleted after it, so it must be a new or empty folder, for example %s"
+                % (work, len(others), ", ".join(others[:3]), ", ..." if len(others) > 3 else "",
+                   os.path.join(work, "npuforge-work")))
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    return work
+
+
 def convert(args):
     kit = Kit(args.kit)
     targets = parse_targets(args.target)
@@ -787,10 +814,8 @@ def convert(args):
     out_dir = os.path.abspath(args.out)
     os.makedirs(out_dir, exist_ok=True)
     cache = os.path.abspath(os.path.expanduser(args.cache))
-    work = os.path.abspath(args.work or os.path.join(out_dir, ".npuforge-work-" + name))
-    shutil.rmtree(work, ignore_errors=True)
-    os.makedirs(work)
-    logf = open(os.path.join(work, "conversion.log"), "w")
+    work = prepare_work(args.work or os.path.join(out_dir, ".npuforge-work-" + name), bool(args.work))
+    logf = open(os.path.join(work, WORK_LOG), "w")
     job = Job(kit, work, logf, args.keep_work)
     t_start = time.time()
     feats = "" if p["swap_kept"] is None else " features=[%s] drop=[%s]" % (",".join(p["swap_kept"]), p["swap_drop"])
@@ -954,7 +979,8 @@ def main(argv=None):
     c.add_argument("--sdxl-int-vae", metavar="FOLDER",
                    help="experimental: vae_encoder.qgr and vae_decoder.qgr of the integer SDXL VAE, for chips without fp16")
     c.add_argument("--inpaint-diff-file", help="a local copy of the inpainting difference instead of downloading it")
-    c.add_argument("--work", help="work directory (default: <out>/.npuforge-work-<name>)")
+    c.add_argument("--work", help="work directory, a new or empty folder: it is emptied before the run and deleted "
+                                  "after it (default: <out>/.npuforge-work-<name>)")
     c.add_argument("--keep-work", action="store_true", help="keep packs, recordings and logs")
 
     i = sub.add_parser("inspect", help="report the HTP arch / SoC / VTCM of an export zip or context binary")

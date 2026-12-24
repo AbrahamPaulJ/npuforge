@@ -77,7 +77,7 @@ v68 implementation), so it takes the integer VAE too.
 | `--clip-skip 1\|2` | SD1.5 clip skip (default 2) |
 | `--sdxl-int-vae FOLDER` | None. Experimental: SDXL for a target without fp16, with the integer SDXL VAE's two recordings (`vae_encoder.qgr`, `vae_decoder.qgr`, not hosted). A plain UNet's float32 inputs and outputs become 16-bit integers. No phone has run the result |
 | `--prediction auto\|eps\|v` | Prediction type; `auto` reads checkpoint metadata, then falls back to eps |
-| `--name`, `--out`, `--work`, `--keep-work`, `--cache` | Export name, folders; the SDXL VAE and downloads are cached per target in `~/.cache/npuforge-pc` |
+| `--name`, `--out`, `--work`, `--keep-work`, `--cache` | Export name, folders; the SDXL VAE and downloads are cached per target in `~/.cache/npuforge-pc`. ⚠ `--work` is emptied before the run and deleted after it (kept with `--keep-work`): name a new or empty folder. A folder that holds other files is refused; one that holds an earlier run's `conversion.log` is reused |
 
 The manifest (`swap_features.json`) is the app's schema 2 with
 `"producer":"npuforge-pc 1.0"`, `"soc":"pc-x86_64"` and the `target` block
