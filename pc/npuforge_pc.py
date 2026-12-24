@@ -136,8 +136,11 @@ def fp16_rejected(log):
     """Whether a compile log is QAIRT refusing an FP16 graph on a SoC without fp16. Its lines read
     "validating node QNN_DATATYPE_FLOAT_32_converted_input_QNN_DATATYPE_FLOAT_16 failed" and
     "got MODEL_GRAPH_OP_VALIDATION_ERROR" (an SM8735, npuforge 1.0.13); neither contains "validate",
-    which this check looked for up to 2026-12-24, so it never matched."""
-    return "FLOAT_16" in log and ("VALIDATION_ERROR" in log or "validat" in log)
+    which this check looked for up to 2026-12-24, so it never matched. Both words must be on one
+    line: the error replaces the generator's tail, so an info line naming a FLOAT_16 tensor beside
+    an unrelated validation line must not turn another failure into this one."""
+    return any("FLOAT_16" in line and ("VALIDATION_ERROR" in line or "validat" in line)
+               for line in log.splitlines())
 
 
 def log(msg):

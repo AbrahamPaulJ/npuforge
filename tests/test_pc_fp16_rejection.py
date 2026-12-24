@@ -38,6 +38,11 @@ class Fp16RejectionTest(unittest.TestCase):
         self.assertFalse(pc.fp16_rejected("[ ERROR ] Request feature arch with value 75 unsupported"))
         # A FLOAT_16 tensor name in an unrelated failure is not a validation error.
         self.assertFalse(pc.fp16_rejected("failed to allocate QNN_DATATYPE_FLOAT_16 buffer"))
+        # FLOAT_16 and a validation word on different lines belong to different messages.
+        self.assertFalse(pc.fp16_rejected(
+            "[ INFO ] tensor out0 QNN_DATATYPE_FLOAT_16\n"
+            "[ INFO ] validating graph\n"
+            "[ ERROR ] Failed to allocate 9 MB of VTCM\n"))
 
 
 if __name__ == "__main__":

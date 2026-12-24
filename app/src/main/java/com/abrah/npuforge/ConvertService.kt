@@ -462,7 +462,8 @@ class ConvertService : Service() {
                     chipRefusal()?.let { throw Converter.Failure(it) }
                     // The same for SDXL on a phone without FP16: its VAE would fail only after the
                     // checkpoint copy, the CLIPs and the VAE download (OldChip.phoneTakesSdxl).
-                    if (model.isSdxl && target == null &&
+                    // targetId, not target: an unknown target id keeps its own message below.
+                    if (model.isSdxl && targetId == null &&
                         !OldChip.phoneTakesSdxl(Build.SOC_MODEL, SdxlVae.isReady(this@ConvertService, null))
                     ) {
                         throw Converter.Failure(getString(R.string.sdxl_no_fp16, Build.SOC_MODEL))
