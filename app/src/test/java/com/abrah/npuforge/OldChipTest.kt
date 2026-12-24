@@ -44,6 +44,14 @@ class OldChipTest {
         assertTrue(OldChip.integerVae(null, socModel = "SM8635"))
         assertFalse(OldChip.integerVae(null, socModel = "SM8750"))
         assertFalse(OldChip.integerVae(null, socModel = "SM8550"))
+        // The id is normalized as in unsupportedChip: spaces or lower case still mean no FP16.
+        assertTrue(OldChip.integerVae(null, socModel = " sm8735 "))
+        assertFalse(OldChip.hasFp16("sm8635"))
+        assertTrue(OldChip.hasFp16("SM8750"))
+        assertEquals(
+            "components_sd15/vae_encoder_int",
+            OldChip.vaeTemplateDirectory("components_sd15", "vae_encoder", null, "SM8735"),
+        )
         assertEquals(
             "components_sd15/vae_decoder_int",
             OldChip.vaeTemplateDirectory("components_sd15", "vae_decoder", OldChip.Target.V73_2MB, "SM8750"),

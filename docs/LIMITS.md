@@ -461,8 +461,13 @@ of adapter effect and broader adapter coverage remain outstanding.
   (`MODEL_GRAPH_OP_VALIDATION_ERROR`, three reports on 27 September). SD1.5
   conversions on these two chips now compile the integer VAE templates
   ([Builds for older chips](#builds-for-older-chips)). An integer-VAE export
-  renders in Nightmare on a v79 phone, but neither chip has run a conversion
-  or a render yet. Another SoC without fp16 still stops with a clear message.
+  renders in Nightmare on a v79 phone. An SM8735 converted SD1.5 with 1.0.13
+  and its log shows the integer VAE (`components_sd15/vae_encoder_int`,
+  2 December, GitHub #16). No correct render on an SM8735 or SM8635 is shown
+  yet: the only SM8735 renders, in Local Dream, ignored the prompt (#16). The
+  fp16 refusals reported on an SM8735 (#11 on 1.0.12, #17 with no version
+  given) match 1.0.12, which had no integer VAE. Another SoC without fp16
+  still stops with a clear message.
 - Active conversion inputs, backing files and outputs live under the app's
   `noBackupFilesDir/conversion-work`, outside Android's reclaimable cache.
   The service removes them explicitly after conversion.
@@ -550,8 +555,9 @@ Limits:
   200 ms per UNet call against 99 ms and 390 to 580 ms per decode against 290
   to 306 ms, so a 20-step render takes about 8.7 s against 4.7 s while the HTP
   runs at full clock. That is a 2 MB tiling run on an 8 MB v79 and says
-  nothing about speed on a real SM8635. Not measured: any load or render on
-  an SM8735 or SM8635, and the SD1.5 inpaint and Swap UNets for SoC 68 or 85.
+  nothing about speed on a real SM8635. Not measured: a correct render on
+  an SM8735 or SM8635 (the SM8735 renders in GitHub #16 ignored the prompt),
+  and the SD1.5 inpaint and Swap UNets for SoC 68 or 85.
 - **Full SD1.5 export, measured in the app** (S25 Ultra, DreamShaper 8,
   2026-12-01, [notes/2026-12-01-oldchip-e2e.md](../notes/2026-12-01-oldchip-e2e.md)):
   *Build for v73* took 203.6 s against 176.6 s for the phone's own export,

@@ -148,8 +148,11 @@ object OldChip {
      */
     private val NO_FP16_SOCS = setOf("SM8735", "SM8635")
 
-    /** Whether the HTP of the phone with this `Build.SOC_MODEL` executes FP16. */
-    fun hasFp16(socModel: String): Boolean = socModel !in NO_FP16_SOCS
+    /**
+     * Whether the HTP of the phone with this `Build.SOC_MODEL` executes FP16. Normalized like
+     * [unsupportedChip], so an id with spaces or in lower case still takes the integer VAE.
+     */
+    fun hasFp16(socModel: String): Boolean = socModel.trim().uppercase() !in NO_FP16_SOCS
 
     /**
      * Whether an SD1.5 export uses the integer VAE templates (`components_sd15/vae_encoder_int`,
