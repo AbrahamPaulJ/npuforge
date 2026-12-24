@@ -54,12 +54,27 @@ TARGETS = [
     Target("v73", 73, 43, 8, chips="SM8550 (8 Gen 2)"),
     Target("v73_2mb", 73, 68, 2, fp16=False, chips="SM8635 (8s Gen 3)", note="integer SD1.5 VAE; no SDXL"),
     Target("v73_nofp16", 73, 85, 8, fp16=False, chips="SM8735 (8s Gen 4)",
-           note="integer SD1.5 VAE; no SDXL; VTCM size assumed 8 MB (unmeasured)"),
+           note="integer SD1.5 VAE; no SDXL; 8 MB VTCM as read on a real SM8735 by Nightmare Mobile's "
+                "device probe (DeviceProbe.kt)"),
     Target("v69", 69, 36, 8, chips="SM8450 / SM8475 (8 Gen 1 / 8+ Gen 1)", note="SD1.5 only"),
     # v68 has no fp16 HTP ops: the fp16 VAE failed to prepare (QNN_Convert, GroupNorm), 2026-12-01.
     Target("v68", 68, 30, 8, fp16=False, chips="SM8350 (888)",
            note="experimental, integer SD1.5 VAE; the app does not support v68"),
 ]
+
+
+def split_targets(spec):
+    """The --target list: comma-separated ids, where a custom:arch=..,soc=.. spec keeps its own
+    key=value parts. Target ids never contain "=", so `custom:arch=73,soc=68,v79` is two targets."""
+    out = []
+    for tok in (t.strip() for t in spec.split(",")):
+        if not tok:
+            continue
+        if "=" in tok and not tok.startswith("custom:") and out and out[-1].startswith("custom:"):
+            out[-1] += "," + tok
+        else:
+            out.append(tok)
+    return out
 
 
 def find_target(spec):
@@ -696,7 +711,7 @@ def sdxl_vae(job, kit, cache, target):
 
 def convert(args):
     kit = Kit(args.kit)
-    targets = [find_target(t.strip()) for t in args.target.split(",") if t.strip()]
+    targets = [find_target(t) for t in split_targets(args.target)]
     if not targets:
         raise Failure("no target given")
     ckpt = os.path.abspath(args.checkpoint)
@@ -852,7 +867,8 @@ def main(argv=None):
 
     c = sub.add_parser("convert", help="convert a checkpoint into one export zip per target")
     c.add_argument("checkpoint", help="single-file SD1.5 or SDXL .safetensors")
-    c.add_argument("--target", default="v79", help="comma-separated target ids (see `targets`); default v79")
+    c.add_argument("--target", default="v79", help="comma-separated target ids (see `targets`); a custom:arch=<n>,soc=<n>[,vtcm=<MB>][,fp16=0|1] "
+                        "spec may sit in the list (v79,custom:arch=73,soc=68,vtcm=4,fp16=0); default v79")
     c.add_argument("--kind", choices=["plain", "inpaint", "swap"], default="plain",
                    help="plain (default; a 9-channel SD1.5 checkpoint is converted as inpaint), inpaint "
                         "(SD1.5: a plain checkpoint gains inpainting by add-difference), swap (SD1.5 Swap v3 / SDXL Swap)")
