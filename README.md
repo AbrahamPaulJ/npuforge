@@ -42,7 +42,7 @@ separately on a workstation.
   [the warning below](#sdxl-on-the-phone-writes-about-03-tb-to-flash); the PC
   kit avoids it.
 - **Build for older chips (SD1.5).** A phone newer than the target can build an
-  export for v75 (8 Gen 3), v73 (8 Gen 2), "v73, 2 MB" (8s Gen 3) or v69
+  export for v75 (8 Gen 3), v73 (8 Gen 2), "v73, 4 MB" (8s Gen 3) or v69
   (8 Gen 1) with *Build for* on the Convert tab, using QAIRT's x86 compiler
   under emulation (56 MB tools download). On a Galaxy S25 Ultra a v73 build
   took 204 s and rendered bit-identically to the phone's own export; no real
@@ -338,9 +338,10 @@ See [build instructions](docs/BUILD.md), [test coverage](docs/TESTING.md), and
 - **8s Gen 4 and 8s Gen 3 (SM8735, SM8635) are untested.** Their SD1.5
   conversions now use the integer VAE, but no conversion or render has run on
   either chip. Earlier reports also saw QAIRT 2.49 and newer UNets rejected on
-  the SM8735. On the SM8635 the phone's own conversion keeps the templates'
-  8 MB VTCM setting for its 2 MB NPU, which may not load; a newer phone's
-  *Build for: v73, 2 MB* or the PC kit's `v73_2mb` target builds for 2 MB.
+  the SM8735. The SM8635 has 4 MB of NPU memory (VTCM): the phone's own
+  conversion there compiles for 4 MB instead of the templates' 8 MB, which
+  the chip refuses, and a newer phone's *Build for: v73, 4 MB* or the PC
+  kit's `v73_4mb` target builds for it. Nothing has been compiled at 4 MB yet.
   SDXL is not available on these chips: their NPU has no fp16, which the
   SDXL VAE built on the phone needs. Up to 1.0.13 the app found this out only
   at the VAE compile (`MODEL_GRAPH_OP_VALIDATION_ERROR` on a `Convert` node),

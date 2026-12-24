@@ -722,7 +722,13 @@ object Converter {
 
         // ⚠ absolute on-device path, see the class comment
         val socConfig = File(tpl, "htp_config_${socTier()}.json")
-        val cfg = if (socConfig.isFile) socConfig else File(tpl, "htp_config.json")
+        val picked = if (socConfig.isFile) socConfig else File(tpl, "htp_config.json")
+        // Every template config asks 8 MB of VTCM; an SM8635 has 4 MB and refuses an 8 MB context
+        // ("vtcm size 8388608 unsupported", OldChip.ownVtcmMb). Rewritten before each compile, which
+        // is safe because compiles run one after another.
+        val cfg = OldChip.ownVtcmMb(Build.SOC_MODEL)?.let { mb ->
+            File(work, "htp_config_own.json").apply { writeText(OldChip.withVtcm(picked.readText(), mb)) }
+        } ?: picked
         report.record("QNN graph configuration (${cfg.name}): ${cfg.readText()}")
         val backend = File(work, "htp_backend.json")
         backend.writeText(

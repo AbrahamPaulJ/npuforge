@@ -157,7 +157,8 @@ If the download keeps stopping, download sd15inp_diff_f16.safetensors from huggi
     <string name="build_for_this_phone">This phone (v%1$d)</string>
     <string name="build_for_v75">v75 (8 Gen 3)</string>
     <string name="build_for_v73">v73, 8 MB (8 Gen 2)</string>
-    <string name="build_for_v73_2mb">v73, 2 MB (8s Gen 3)</string>
+    <string name="build_for_v73_4mb">v73, 4 MB (8s Gen 3)</string>
+    <string name="build_for_v73_2mb">v73, 2 MB (smallest NPU memory)</string>
     <string name="build_for_v69">v69 (8 Gen 1)</string>
     <string name="build_for_note_phone">Compiled for this phone\'s chip. The export also runs on newer chips, not on older ones.</string>
     <string name="build_for_note_target">Compiled for an older chip with Qualcomm\'s PC compiler, run here under x86 emulation: slower than a normal conversion and about 0.5 GB more memory. The export runs on that chip and on newer ones.</string>

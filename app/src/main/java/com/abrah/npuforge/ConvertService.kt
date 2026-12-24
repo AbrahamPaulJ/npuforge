@@ -88,7 +88,7 @@ class ConvertService : Service() {
          */
         const val EXTRA_SWAP_FEATURES = "swap_features"
         /**
-         * Build for an older chip ([OldChip.Target.id], e.g. `v73_2mb`); absent = this phone's own
+         * Build for an older chip ([OldChip.Target.id], e.g. `v73_4mb`); absent = this phone's own
          * arch. A plain string so `adb shell am --es` can drive it.
          */
         const val EXTRA_TARGET = "htp_target"
@@ -602,7 +602,7 @@ class ConvertService : Service() {
                             val componentWork = File(work, component).apply { mkdirs() }
                             step++
                             post(getString(weightsStage))
-                            // Integer VAE for a SoC without FP16 (SM8735, SM8635, the v73 2 MB target).
+                            // Integer VAE for a SoC without FP16 (SM8735, SM8635, the v73 4 MB and 2 MB targets).
                             val vaeDirectory = OldChip.vaeTemplateDirectory(
                                 model.componentDirectory, component, target, Build.SOC_MODEL,
                             )

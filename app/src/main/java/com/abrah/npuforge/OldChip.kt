@@ -36,7 +36,13 @@ object OldChip {
 
     /**
      * A target chip family. [socModel] is QNN's SoC model number (QnnTypes.h), [vtcmMb] the
-     * graph VTCM size. "v73, 2 MB" is the Snapdragon 8s Gen 3 (SM8635), whose HTP has 2 MB VTCM.
+     * graph VTCM size. "v73, 4 MB" is the Snapdragon 8s Gen 3 (SM8635), whose HTP has 4 MB VTCM:
+     * the DiT engine's HTP session on a tester's SM8635 reported 4 MB (2026-12-22), and Nightmare
+     * lists the chip in SOC_HAS_4MB_VTCM (1.6.387). The 2 MB that npuforge gave this chip until
+     * 2026-12-24 was Nightmare 1.6.272's FLOOR_VTCM_MB, which it applied because the SM8635 was in
+     * none of its VTCM tables then: an assumed floor, not a measurement. [V73_2MB] stays as the
+     * smallest v73 build: a context may ask for less VTCM than the chip has, but a 2 MB tiling
+     * compiles about 3.5x slower and its contexts are bigger (docs/LIMITS.md).
      *
      * [fp16]: whether QAIRT's compiler accepts FP16 operations for that SoC. For SoC model 68
      * (SM8635) the x86 compiler rejects the FP16 VAE graphs' float32 to float16 Convert node
@@ -44,11 +50,13 @@ object OldChip {
      * the phone compiler does on SM8735 (docs/LIMITS.md). An SD1.5 export for such a target uses
      * the integer VAE templates ([integerVae]); the SD1.5 UNet template and both
      * integer VAE graphs compile for SoC 68 at 2 MB VTCM (host x86 generator, 2026-12-01,
-     * notes/2026-12-01-integer-vae.md). SDXL has no integer VAE, so [allowsSdxl] stays false.
+     * notes/2026-12-01-integer-vae.md); 4 MB is not compiled yet. SDXL has no integer VAE, so
+     * [allowsSdxl] stays false.
      */
     enum class Target(val id: String, val arch: Int, val socModel: Int, val vtcmMb: Int, val fp16: Boolean = true) {
         V75("v75", 75, 57, 8),
         V73("v73", 73, 43, 8),
+        V73_4MB("v73_4mb", 73, 68, 4, fp16 = false),
         V73_2MB("v73_2mb", 73, 68, 2, fp16 = false),
         V69("v69", 69, 36, 8);
 
@@ -57,6 +65,7 @@ object OldChip {
             get() = when (this) {
                 V75 -> R.string.build_for_v75
                 V73 -> R.string.build_for_v73
+                V73_4MB -> R.string.build_for_v73_4mb
                 V73_2MB -> R.string.build_for_v73_2mb
                 V69 -> R.string.build_for_v69
             }
@@ -244,16 +253,24 @@ object OldChip {
      * with the device's arch and SoC model and the graph's VTCM size replaced.
      */
     fun targetConfig(template: String, target: Target): String {
-        fun swap(text: String, key: String, value: String, quoted: Boolean): String {
-            val re = Regex("(\"$key\"\\s*:\\s*)" + if (quoted) "\"[^\"]*\"" else "[0-9.]+")
-            require(re.containsMatchIn(text)) { "htp_config has no $key" }
-            return re.replace(text) { it.groupValues[1] + if (quoted) "\"$value\"" else value }
-        }
         var out = swap(template, "dsp_arch", "v${target.arch}", quoted = true)
         out = swap(out, "soc_model", target.socModel.toString(), quoted = false)
         out = swap(out, "vtcm_mb", target.vtcmMb.toString(), quoted = false)
         return out
     }
+
+    /**
+     * The graph VTCM, in MB, of a phone's OWN conversion where the template configs' 8 MB is too
+     * much, by `Build.SOC_MODEL`; null keeps the config as it is. SM8635 (8s Gen 3): 4 MB, see
+     * [Target]. It refuses an 8 MB context ("vtcm size 8388608 unsupported", err 0x138d, field
+     * log). SM8735 (8s Gen 4) has 8 MB (Nightmare's DeviceProbe, measured with --device_info).
+     */
+    private val OWN_VTCM_MB = mapOf("SM8635" to 4)
+
+    fun ownVtcmMb(socModel: String): Int? = OWN_VTCM_MB[socModel.trim().uppercase()]
+
+    /** [config] (an `htp_config.json`) with its graph VTCM size set to [mb]. */
+    fun withVtcm(config: String, mb: Int): String = swap(config, "vtcm_mb", mb.toString(), quoted = false)
 
     /** Recorder command: the ARM template lib in, the recording out. */
     fun recordCommand(libDir: File, modelLib: File, recording: File): List<String> =
@@ -391,4 +408,11 @@ object OldChip {
         }
         return md.digest().joinToString("") { "%02x".format(it) }
     }
+}
+
+/** Replaces the value of [key] in an `htp_config.json` text; it must be there. */
+private fun swap(text: String, key: String, value: String, quoted: Boolean): String {
+    val re = Regex("(\"$key\"\\s*:\\s*)" + if (quoted) "\"[^\"]*\"" else "[0-9.]+")
+    require(re.containsMatchIn(text)) { "htp_config has no $key" }
+    return re.replace(text) { it.groupValues[1] + if (quoted) "\"$value\"" else value }
 }

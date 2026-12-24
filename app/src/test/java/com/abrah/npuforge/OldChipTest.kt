@@ -19,11 +19,13 @@ class OldChipTest {
 
     @Test
     fun aPhoneOffersOnlyOlderArchs() {
-        val all = listOf(OldChip.Target.V75, OldChip.Target.V73, OldChip.Target.V73_2MB, OldChip.Target.V69)
+        val all = listOf(
+            OldChip.Target.V75, OldChip.Target.V73, OldChip.Target.V73_4MB, OldChip.Target.V73_2MB, OldChip.Target.V69,
+        )
         assertEquals(all, OldChip.targetsFor(OldChip.archOf("SM8750")))
         assertEquals(all, OldChip.targetsFor(OldChip.archOf("SM8850")))
         assertEquals(
-            listOf(OldChip.Target.V73, OldChip.Target.V73_2MB, OldChip.Target.V69),
+            listOf(OldChip.Target.V73, OldChip.Target.V73_4MB, OldChip.Target.V73_2MB, OldChip.Target.V69),
             OldChip.targetsFor(OldChip.archOf("SM8650")),
         )
         assertEquals(listOf(OldChip.Target.V69), OldChip.targetsFor(OldChip.archOf("SM8550")))
@@ -37,8 +39,15 @@ class OldChipTest {
     fun aTargetWithoutFp16TakesTheIntegerVaeAndNoSdxl() {
         // QAIRT 2.50's x86 compiler rejects the FP16 VAE graphs for SoC model 68 (SM8635) and 85
         // (SM8735); the integer VAE and the SD1.5 UNet compile for both (2026-12-01).
-        assertFalse(OldChip.Target.V73_2MB.fp16)
-        assertTrue(OldChip.integerVae(OldChip.Target.V73_2MB, socModel = "SM8750"))
+        for (t in listOf(OldChip.Target.V73_4MB, OldChip.Target.V73_2MB)) {
+            assertFalse(t.id, t.fp16)
+            assertTrue(t.id, OldChip.integerVae(t, socModel = "SM8750"))
+            assertFalse(t.id, OldChip.allowsSdxl(t))
+            assertEquals(
+                "components_sd15/vae_decoder_int",
+                OldChip.vaeTemplateDirectory("components_sd15", "vae_decoder", t, "SM8750"),
+            )
+        }
         assertFalse(OldChip.integerVae(OldChip.Target.V73, socModel = "SM8735"))
         assertTrue(OldChip.integerVae(null, socModel = "SM8735"))
         assertTrue(OldChip.integerVae(null, socModel = "SM8635"))
@@ -91,6 +100,13 @@ class OldChipTest {
             sd15.replace("\"vtcm_mb\": 8", "\"vtcm_mb\": 2").replace("\"soc_model\": 43", "\"soc_model\": 68"),
             v73small,
         )
+        // The 8s Gen 3 (SM8635): SoC 68 with 4 MB.
+        val v73s = OldChip.targetConfig(sd15, OldChip.Target.V73_4MB)
+        assertEquals(
+            sd15.replace("\"vtcm_mb\": 8", "\"vtcm_mb\": 4").replace("\"soc_model\": 43", "\"soc_model\": 68"),
+            v73s,
+        )
+        assertTrue(v73s.contains("\"dsp_arch\": \"v73\""))
         val v69 = OldChip.targetConfig(sd15, OldChip.Target.V69)
         assertEquals(sd15.replace("\"v73\"", "\"v69\"").replace("\"soc_model\": 43", "\"soc_model\": 36"), v69)
     }
@@ -116,6 +132,17 @@ class OldChipTest {
         }
     }
 
+    @Test
+    fun ownVtcmIsFourOnlyOnThe8sGen3() {
+        // An SM8635 has 4 MB VTCM and refuses an 8 MB context ("vtcm size 8388608 unsupported");
+        // the SM8735 (8s Gen 4) has 8 MB, measured, and keeps the template config.
+        assertEquals(4, OldChip.ownVtcmMb("SM8635"))
+        assertEquals(4, OldChip.ownVtcmMb(" sm8635 "))
+        for (soc in listOf("SM8735", "SM8550", "SM8650", "SM8750")) assertNull(soc, OldChip.ownVtcmMb(soc))
+        assertEquals(sd15.replace("\"vtcm_mb\": 8", "\"vtcm_mb\": 4"), OldChip.withVtcm(sd15, 4))
+        assertEquals(sdxl.replace("\"vtcm_mb\":8", "\"vtcm_mb\":4"), OldChip.withVtcm(sdxl, 4))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun aConfigWithoutTheDeviceFailsLoudly() {
         OldChip.targetConfig("{\"graphs\":[{\"vtcm_mb\":8}]}", OldChip.Target.V73)
@@ -130,6 +157,12 @@ class OldChipTest {
         assertTrue(m.contains("\"soc\":\"SM8750\",\"target\":{\"id\":\"v73_2mb\",\"dsp_arch\":\"v73\",\"soc_model\":68," +
             "\"vtcm_mb\":2},\"detail\":{"))
         assertTrue(m.endsWith("\"features\":[\"cn\",\"inp\"]}"))
+        val small = Converter.manifestJson(
+            CheckpointInfo.Model.SD15_SWAP, listOf("cn", "inp"), "swap_v3", 77,
+            CheckpointInfo.PredictionType.EPSILON, "npuforge x", "SM8750", OldChip.Target.V73_4MB,
+        )
+        assertTrue(small.contains("\"target\":{\"id\":\"v73_4mb\",\"dsp_arch\":\"v73\",\"soc_model\":68," +
+            "\"vtcm_mb\":4},\"detail\":{"))
         val own = Converter.manifestJson(
             CheckpointInfo.Model.SD15_SWAP, listOf("cn"), "swap_v3", 77,
             CheckpointInfo.PredictionType.EPSILON, "npuforge x", "SM8750",

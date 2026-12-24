@@ -85,9 +85,10 @@ the `tplconv` key-prefix patch with a test, FP8 checkpoints, Anima LoRA keys.
   12 GB phone).
 - **Integer SD1.5 VAE on a real SM8635 or SM8735**: renders on the v79 phone at
   48.7 to 49.6 dB against the FP16 VAE; load, speed and numerics on those chips
-  need a tester. The "v73, 2 MB" build is 3.5 times slower to convert and
-  about twice as slow to run on a v79; the build-for text could say it is for
-  the 8s Gen 3 only.
+  need a tester. The 8s Gen 3 has 4 MB of VTCM, so it now has a "v73, 4 MB"
+  target; compile it for SoC 68 and score it (host simulator first) before
+  saying it is faster than the "v73, 2 MB" build, which is 3.5 times slower to
+  convert than 8 MB and about twice as slow to run on a v79.
 - Inpaint and Swap UNets for SoC 68 or 85: never compiled.
 
 ### 7. Smaller follow-ups from the 1 December phone tests

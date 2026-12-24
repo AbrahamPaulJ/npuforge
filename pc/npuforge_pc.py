@@ -52,9 +52,10 @@ TARGETS = [
     Target("v79", 79, 69, 8, chips="SM8750 (8 Elite)"),
     Target("v75", 75, 57, 8, chips="SM8650 (8 Gen 3)"),
     Target("v73", 73, 43, 8, chips="SM8550 (8 Gen 2)"),
-    Target("v73_2mb", 73, 68, 2, fp16=False, chips="SM8635 (8s Gen 3)", note="integer SD1.5 VAE; no SDXL"),
+    Target("v73_4mb", 73, 68, 4, fp16=False, chips="SM8635 (8s Gen 3)", note="integer SD1.5 VAE; no SDXL"),
+    Target("v73_2mb", 73, 68, 2, fp16=False, chips="any v73 (2 MB floor)", note="integer SD1.5 VAE; no SDXL"),
     Target("v73_nofp16", 73, 85, 8, fp16=False, chips="SM8735 (8s Gen 4)",
-           note="integer SD1.5 VAE; no SDXL; VTCM size assumed 8 MB (unmeasured)"),
+           note="integer SD1.5 VAE; no SDXL; VTCM 8 MB measured (--device_info)"),
     Target("v69", 69, 36, 8, chips="SM8450 / SM8475 (8 Gen 1 / 8+ Gen 1)", note="SD1.5 only"),
     # v68 has no fp16 HTP ops: the fp16 VAE failed to prepare (QNN_Convert, GroupNorm), 2026-12-01.
     Target("v68", 68, 30, 8, fp16=False, chips="SM8350 (888)",
@@ -77,6 +78,15 @@ def find_target(spec):
         return Target("v%d_soc%d" % (arch, soc) + ("" if vtcm == 8 else "_%dmb" % vtcm), arch, soc, vtcm, fp16,
                       chips="custom", note="custom target")
     raise Failure("unknown target %r; run `targets` for the list, or use custom:arch=..,soc=..,vtcm=.." % spec)
+
+
+def parse_targets(spec):
+    """--target's comma list. A comma followed by key= stays inside a custom spec, so
+    "custom:arch=73,soc=68,vtcm=4,v79" is two targets, not four broken ones."""
+    ts = [find_target(t.strip()) for t in re.split(r",(?![a-z0-9_]+=)", spec or "") if t.strip()]
+    if not ts:
+        raise Failure("no target given")
+    return ts
 
 
 # --------------------------------------------------------------------------- models
@@ -696,9 +706,7 @@ def sdxl_vae(job, kit, cache, target):
 
 def convert(args):
     kit = Kit(args.kit)
-    targets = [find_target(t.strip()) for t in args.target.split(",") if t.strip()]
-    if not targets:
-        raise Failure("no target given")
+    targets = parse_targets(args.target)
     ckpt = os.path.abspath(args.checkpoint)
     header = read_header(ckpt)
     p = plan(args, kit, header)

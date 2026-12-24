@@ -20,8 +20,8 @@ fallback. Native writers reject non-finite component weights and FP16 overflow.
   outputs `[1,4,64,64]`.
 - VAE decoder: float32 planar `[1,4,64,64]` input to `[1,3,512,512]` output.
   The generator continues to apply latent scaling `0.18215` outside the graphs.
-- Integer VAE, for chips without FP16 (SM8735, SM8635, and the "v73, 2 MB"
-  build target): `components_sd15/vae_{encoder,decoder}_int`, int8 weights,
+- Integer VAE, for chips without FP16 (SM8735, SM8635, and the "v73, 4 MB"
+  and "v73, 2 MB" build targets): `components_sd15/vae_{encoder,decoder}_int`, int8 weights,
   uint16 activations and **uint16 graph I/O** with a per-tensor scale and
   offset fixed in the template (read from the context's tensor metadata), same
   shapes, names and output order. Float32 I/O is impossible on those chips:

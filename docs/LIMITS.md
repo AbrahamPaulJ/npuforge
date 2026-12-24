@@ -482,6 +482,12 @@ of adapter effect and broader adapter coverage remain outstanding.
   ([Builds for older chips](#builds-for-older-chips)). An integer-VAE export
   renders in Nightmare on a v79 phone, but neither chip has run a conversion
   or a render yet. Another SoC without fp16 still stops with a clear message.
+  On an SM8635 the phone's own conversion compiles with 4 MB of VTCM
+  (`OldChip.ownVtcmMb`, written into a copy of the template's config):
+  every template config asks 8 MB, and an SM8635 refuses an 8 MB context
+  ("vtcm size 8388608 unsupported", err 0x138d, field log). The SM8735 has
+  8 MB (Nightmare Mobile's DeviceProbe, measured with `--device_info`) and
+  keeps the configs as they are. Not yet compiled or run at 4 MB on any phone.
 - Active conversion inputs, backing files and outputs live under the app's
   `noBackupFilesDir/conversion-work`, outside Android's reclaimable cache.
   The service removes them explicitly after conversion.
@@ -494,8 +500,9 @@ of adapter effect and broader adapter coverage remain outstanding.
 A phone with a newer HTP than the target can build an export for an older
 chip: *Build for* on the Convert tab, shown only when the phone is newer than
 at least one target. Targets: v75 (8 Gen 3, SoC model 57), v73 (8 Gen 2, 43)
-and v69 (8 Gen 1, 36), each with 8 MB VTCM, and "v73, 2 MB" (8s Gen 3,
-SoC model 68, 2 MB VTCM, no FP16). They are offered for SD1.5
+and v69 (8 Gen 1, 36), each with 8 MB VTCM; "v73, 4 MB" (8s Gen 3,
+SoC model 68, 4 MB VTCM, no FP16); and "v73, 2 MB" (SoC model 68, 2 MB VTCM,
+no FP16), the smallest v73 build. They are offered for SD1.5
 models only: the SDXL UNet under box64 outgrew a 12 GB phone (below;
 `OldChip.SDXL_MEASURED` stays false), and v69 will never take SDXL. SDXL for
 an older chip is built on a PC instead ([PC conversion](PC.md); host-measured;
@@ -540,10 +547,21 @@ files, S25 Ultra, SD1.5 VAE decoder template and a real pack):
 The phone's own compile of the same graph takes 40 to 66 s at 1.75 GB.
 
 Limits:
-- **8s Gen 3 (SM8635, SoC 68, 2 MB VTCM) takes SD1.5 through an integer
-  VAE.** The x86 compiler rejects the FP16 VAE graphs for SoC 68 (error
-  0xc26, the same failure as SM8735 below), so exports for the "v73, 2 MB"
-  target, and SD1.5 exports converted on an SM8735 or SM8635 itself, use the
+- **8s Gen 3 (SM8635, SoC 68) has 4 MB of VTCM.** A tester's SM8635 reported
+  4 MB from its own HTP session (the DiT engine's log, 2026-12-22), and
+  Nightmare Mobile lists the chip in `SOC_HAS_4MB_VTCM` (1.6.387). The 2 MB
+  this app first gave it (2026-12-01) came from Nightmare 1.6.272's device
+  sheet, which showed `FLOOR_VTCM_MB` = 2 because the SM8635 was then in
+  none of its VTCM tables: an assumed floor, not a measurement. The
+  "v73, 4 MB" target (`v73_4mb` in the PC kit) builds for it; "v73, 2 MB"
+  stays as the smallest v73 build, since a context may ask for less VTCM than
+  the chip has, but it compiles 3.5 times slower (below) and its contexts are
+  bigger (integer decoder 98.7 MB at 2 MB against 60.2 MB at 8 MB, host
+  compile). Nothing has been compiled for SoC 68 at 4 MB yet (2026-12-24).
+- **8s Gen 3 (SM8635) takes SD1.5 through an integer VAE.** The x86 compiler
+  rejects the FP16 VAE graphs for SoC 68 (error 0xc26, the same failure as
+  SM8735 below), so exports for the "v73, 4 MB" and "v73, 2 MB" targets, and
+  SD1.5 exports converted on an SM8735 or SM8635 itself, use the
   integer VAE templates (`components_sd15/vae_{encoder,decoder}_int`: int8
   weights, uint16 activations and uint16 graph I/O with fixed scale/offset;
   `OldChip.integerVae`). Host measurements (2026-12-01,

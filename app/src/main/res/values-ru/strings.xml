@@ -163,7 +163,8 @@
     <string name="build_for_this_phone">Этот телефон (v%1$d)</string>
     <string name="build_for_v75">v75 (8 Gen 3)</string>
     <string name="build_for_v73">v73, 8 МБ (8 Gen 2)</string>
-    <string name="build_for_v73_2mb">v73, 2 МБ (8s Gen 3)</string>
+    <string name="build_for_v73_4mb">v73, 4 МБ (8s Gen 3)</string>
+    <string name="build_for_v73_2mb">v73, 2 МБ (минимальная память NPU)</string>
     <string name="build_for_v69">v69 (8 Gen 1)</string>
     <string name="build_for_note_phone">Компилируется для чипа этого телефона. Модель работает и на более новых чипах, но не на старых.</string>
     <string name="build_for_note_target">Компилируется для более старого чипа компилятором Qualcomm для ПК, запущенным здесь в эмуляции x86: медленнее обычной конвертации и примерно на 0,5 ГБ больше памяти. Модель работает на этом чипе и на более новых.</string>
