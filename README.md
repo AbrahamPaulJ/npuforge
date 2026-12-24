@@ -48,7 +48,13 @@ Tested on a PC and by unit tests; what a phone has not run yet is said in each l
   inpainting checkpoint; up to 1.0.13 the conversion stopped. Host-tested only.
 - **231-token prompts** are described as they are: Nightmare Mobile 1.6.364 or
   newer uses them on 512x512 renders.
-- **PC kit** (from this source; the hosted kit is older): targets `v73_4mb` and,
+- **An incomplete checkpoint is refused at once**, in the app and the PC kit, with
+  a hint to download it again.
+- **V-prediction models that say so in their file** (NoobAI-XL V-Pred, for
+  example) are recognised as V-prediction.
+- **A full disk** stops a conversion with a message instead of a broken export,
+  and Clear Cache leaves a running conversion alone.
+- **PC kit 2** (on Hugging Face): targets `v73_4mb` and,
   untested on any phone, `v85` (8 Elite Gen 6); `custom:` targets work in the
   `--target` list; SDXL without fp16 as an experiment
   ([docs/PC.md](docs/PC.md)). The app now suggests the kit for SDXL.
@@ -311,7 +317,7 @@ Download the PC kit from Hugging Face
 then:
 
 ```sh
-./npuforge-pc-kit-1/npuforge-pc convert model.safetensors --target v79,v75,v73
+./npuforge-pc-kit-2/npuforge-pc convert model.safetensors --target v79,v75,v73
 ```
 
 It writes one export zip per target, the zip the app would write, with its

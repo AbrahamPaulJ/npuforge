@@ -7,19 +7,20 @@ Priorities: [ROADMAP.md](ROADMAP.md). Session history: `notes/`.
 
 ## State, 24 December 2026
 
-**1.0.14 (versionCode 15) is prepared on branch `nf-next`, not published.** It
-merges `nf-fixes-1`, `nf-sdxl-nofp16` and `nf-fixes-2`: what is new is in
-[README.md](README.md#new-in-1014). The host tests, the app's compile, unit
-tests, arm64 native tools and release lint run on GitHub
-([docs/TESTING.md](docs/TESTING.md#android-on-ci)); no APK of it has been built
-and no phone has run it. Next: build it on the PC, one conversion and render on
-the S25, then the owner's yes. The SD1.5 template is unchanged: the per-channel
-one (`tools/tpl_retype.py`) needs a phone render first. The PC kit on Hugging
-Face is kit 1 and has none of the kit changes.
+**1.0.14 (versionCode 15) is the latest published release** (2026-12-24), with
+PC kit 2 on Hugging Face (`AbrahamPJ/npuforge-pc-kit`, commit `947791ae`). It
+merges `nf-fixes-1`, `nf-sdxl-nofp16`, `nf-fixes-2` and the review fixes: what
+is new is in [README.md](README.md#new-in-1014). Host tests, unit tests, lint
+and the kit's tests passed. **Still owed:** one conversion and render on the S25
+with 1.0.14, and one PC conversion of a real checkpoint with kit 2. The APK was
+built before the commit messages were rewritten for publishing: its file name
+said `86705db`, the same tree as `c88c7af`; everything after that is docs. The
+SD1.5 template is unchanged: the per-channel one (`tools/tpl_retype.py`) needs a
+phone render first.
 
 ## State, 2 December 2026
 
-**v1.0.13 is the latest published release** (2026-12-02, versionCode 14, APK
+**v1.0.13** (published 2026-12-02, versionCode 14, APK
 built from f79864c, signed `90:1E:78:F6...6A:C2:6B`; tag on 3ea2b43, docs only
 after the build). `main` was fast-forwarded to `sdxl-swap`. It needs Nightmare
 1.6.362 (published 2026-12-02 with the sampler fix) for the DMD2

@@ -150,9 +150,9 @@ The app ships libulexec.so (native/ulexec, MIT) and libgraphrec_record.so
 7. PC kit
 ---------
 
-PC conversion (docs/PC.md) needs npuforge-pc-kit-1.zip, made by
+PC conversion (docs/PC.md) needs npuforge-pc-kit-2.zip, made by
 pc/build_kit.sh. It is not part of the repository; it is hosted on Hugging
-Face (AbrahamPJ/npuforge-pc-kit, pinned commit 60fed118, 2026-12-01). Its
+Face (AbrahamPJ/npuforge-pc-kit, pinned commit 947791ae, 2026-12-24). Its
 manifest.json lists every file with its
 SHA-256 and the package versions, its licenses/ folder holds each licence and
 copyright file, and its README.md carries the source offer below. Contents:

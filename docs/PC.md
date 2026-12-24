@@ -10,11 +10,11 @@ works here.
 
 ```sh
 # Any x86_64 Linux or WSL (the kit carries its own glibc), Python 3.8+, unzip
-curl -LO https://huggingface.co/AbrahamPJ/npuforge-pc-kit/resolve/60fed11861fea58ee14c4c026d52fbea88929969/npuforge-pc-kit-1.zip
-sha256sum npuforge-pc-kit-1.zip
-# 40b855f45f5360203ee3c41c1dcff02ca39bfe232e95e7088058f8d171e990c2 (109,115,236 bytes)
-unzip -q npuforge-pc-kit-1.zip
-K=./npuforge-pc-kit-1/npuforge-pc
+curl -LO https://huggingface.co/AbrahamPJ/npuforge-pc-kit/resolve/947791aea7dc97d1bca5d17a04bd46e89ca6e052/npuforge-pc-kit-2.zip
+sha256sum npuforge-pc-kit-2.zip
+# ee7a62f9ea65cd8d8ce6d80b06e137ca9ccf3a2501a8ff4d9498f1c8fc1b98e7 (110,259,963 bytes)
+unzip -q npuforge-pc-kit-2.zip
+K=./npuforge-pc-kit-2/npuforge-pc
 $K targets
 $K convert DreamShaper_8_pruned.safetensors --target v79 --out exports/
 $K convert model.safetensors --target v79,v75,v73_4mb --kind inpaint --clip-skip 1
@@ -43,8 +43,8 @@ multi-target run converts the weights once and repeats only the compile.
 
 `custom:arch=<n>,soc=<n>[,vtcm=<MB>][,fp16=0|1]` compiles for anything else
 QAIRT 2.50 accepts, alone or in a list (`--target custom:arch=73,soc=68,vtcm=4,v79`:
-a comma followed by `key=` stays inside the custom spec). Kit 1 as hosted cannot take a custom
-spec: it split `--target` on every comma. A kit built from this tree can. Without `fp16=`, it is
+a comma followed by `key=` stays inside the custom spec). Kit 1 cannot take a custom
+spec: it split `--target` on every comma. Kit 2 can. Without `fp16=`, it is
 off for the SoC models QAIRT refuses fp16 for: 68, 85, 73 (7s Gen 3, SM7635),
 70 (7+ Gen 3, SM7675) and 86 (7 Gen 4, SM7750). The last three have no target
 of their own because their VTCM is unknown: give `vtcm=` yourself, or the build

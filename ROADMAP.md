@@ -24,10 +24,10 @@ fp16-fix, and can build SD1.5 exports for older chips. Measured results are in
    LCM gives 999/759/499/259 at 4 steps). Older Nightmare drops the unknown
    `default_scheduler`, so 1.0.13 must not ship before 1.6.362 (published 2026-12-02; 1.6.360 and 1.6.361 were never published).
 
-4. **Prepared, not published: npuforge 1.0.14** (2026-12-24, branch `nf-next`):
+4. **Done: npuforge 1.0.14** (published 2026-12-24, with PC kit 2):
    F64 checkpoints, 4 MB builds for the 8s Gen 3, SDXL refused up front without
-   fp16, 9-channel SDXL refused, `conv_in` LoRAs on inpaint checkpoints. Waits
-   for one S25 conversion and render. An integer SDXL VAE export needs a
+   fp16, 9-channel SDXL refused, `conv_in` LoRAs on inpaint checkpoints. Still
+   owed: one S25 conversion and render with it. An integer SDXL VAE export needs a
    Nightmare Mobile that reads the VAE's tensor type; none is published, so no
    such export may be handed out before.
 
