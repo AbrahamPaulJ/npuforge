@@ -33,8 +33,14 @@ qnn-*
 *.apk
 
 # Generated from QAIRT converter output; regenerate per docs/BUILD.md
-app/src/main/assets/components_sdxl/
-app/src/main/assets/components_sd15/
+# (except each VAE template's htp_config.json: our own compile settings, tracked as for the UNet templates,
+# so that OldChipTest.everyShippedTemplateConfigConverts reads every config in a source-only checkout too)
+app/src/main/assets/components_sdxl/**
+!app/src/main/assets/components_sdxl/*/
+!app/src/main/assets/components_sdxl/*/htp_config.json
+app/src/main/assets/components_sd15/**
+!app/src/main/assets/components_sd15/*/
+!app/src/main/assets/components_sd15/*/htp_config.json
 # SD1.5 template graph variants: zstd patches of the generated libqnn_model.so
 # (notes/2026-12-01-sd15-512x768-231tok.md); same provenance as the lib, not tracked
 app/src/main/assets/template/res/

@@ -1,0 +1,97 @@
+# The host tests and the app's compile, unit tests and lint on GitHub's runners, so a branch is checked without the PC.
+#
+#   git push origin <branch>:refs/heads/ci/<name>
+#
+# How to read a run and what it does not cover: docs/TESTING.md, "Android on CI".
+#
+# Nothing here needs, downloads or publishes a Qualcomm file, a checkpoint, a generated template or a signing key, and no
+# APK is assembled: without those files it could not convert anything. The app for a phone is built on the PC.
+#
+# ⚠ Caches: only a hand-started run ON MAIN writes one (Gradle's), every other run reads it. A cache written on a branch
+# serves that branch alone and fills the repository's 10 GB.
+name: app-tests
+
+on:
+  push:
+    branches: ["ci/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    name: host tests (Python and native, Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      # numpy 1.26.4 and safetensors 0.6.2; the runner has gcc and g++.
+      - run: python -m pip install --disable-pip-version-check -r requirements-test.txt
+      - run: g++ --version && python -m pip list
+      - name: Run the tests, then list the skipped ones
+        run: python .github/ci/host_tests.py
+
+  android:
+    name: Android compile, unit tests and lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17" # starts Gradle; its daemon takes JetBrains 21 (gradle/gradle-daemon-jvm.properties)
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+        with:
+          cache-read-only: ${{ !(github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch') }}
+      - name: Install the NDK the build names
+        run: |
+          set -euo pipefail
+          ndk=$(sed -nE 's/^ *ndkVersion = "([0-9.]+)".*/\1/p' app/build.gradle.kts)
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" > /dev/null
+          ls "$ANDROID_HOME/ndk/$ndk/source.properties"
+      - name: Compile the app and run its unit tests
+        id: tests
+        run: |
+          set +e
+          bash .github/ci/gradle.sh :app:testDebugUnitTest
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          exit $code
+      - name: Test summary
+        if: always() && steps.tests.outcome != 'skipped'
+        env:
+          CODE: ${{ steps.tests.outputs.code }}
+        run: python3 .github/ci/test_summary.py failures.md "Android unit tests" "Gradle exit code ${CODE}"
+      # The app's five native tools for arm64 with the pinned NDK, then the release variant's compile and lint.
+      - name: Native tools (arm64)
+        if: always() && steps.tests.outcome != 'skipped'
+        run: >-
+          bash .github/ci/gradle.sh :app:compileTplconv :app:compileComponentconv :app:compileZstdpatch
+          :app:compileCompilerHeap :app:compileUlexec
+      - name: Release compile and lint
+        if: always() && steps.tests.outcome != 'skipped'
+        run: bash .github/ci/gradle.sh :app:lintRelease
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: android-reports
+          path: |
+            failures.md
+            app/build/test-results/
+            app/build/reports/
+          retention-days: 7
+          if-no-files-found: warn
