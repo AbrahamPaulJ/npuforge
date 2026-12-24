@@ -335,10 +335,11 @@ See [build instructions](docs/BUILD.md), [test coverage](docs/TESTING.md), and
 
 ### Known issues
 
-- **8s Gen 4 and 8s Gen 3 (SM8735, SM8635) are untested.** Their SD1.5
-  conversions now use the integer VAE, but no conversion or render has run on
-  either chip. Earlier reports also saw QAIRT 2.49 and newer UNets rejected on
-  the SM8735. On the SM8635 the phone's own conversion keeps the templates'
+- **8s Gen 4 and 8s Gen 3 (SM8735, SM8635) have no correct render yet.**
+  Their SD1.5 conversions use the integer VAE, and an SM8735 converted SD1.5
+  with 1.0.13 (GitHub #16), but its pictures in Local Dream ignored the
+  prompt, and no SM8635 conversion is reported. Earlier reports also saw
+  QAIRT 2.49 and newer UNets rejected on the SM8735. On the SM8635 the phone's own conversion keeps the templates'
   8 MB VTCM setting for its 2 MB NPU, which may not load; a newer phone's
   *Build for: v73, 2 MB* or the PC kit's `v73_2mb` target builds for 2 MB.
   SDXL is not available on these chips.

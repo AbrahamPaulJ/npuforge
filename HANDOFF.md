@@ -73,7 +73,8 @@ Released in the order in [ROADMAP.md](ROADMAP.md) §1: Nightmare
 
 ## Untested
 
-- Any load or render on a real SM8635 or SM8735 (integer VAE), v73 or v69 phone.
+- A correct render on a real SM8635 or SM8735 (integer VAE), v73 or v69 phone. An SM8735
+  converted SD1.5 with 1.0.13 (GitHub #16), but its Local Dream pictures ignored the prompt.
 - Any PC-built SDXL, Swap or older-arch export on a phone (a PC-built SD1.5
   v79 export rendered bit-identically, notes/2026-12-01-phone-tests-3.md §3).
 - Folder export through MediaStore on a phone; text-encoder LoRA on a phone.
