@@ -17,6 +17,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.Log
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -217,6 +218,21 @@ private fun setAppLocale(context: Context, languageTag: String?) {
     } else {
         localeManager.applicationLocales = LocaleList.forLanguageTags(languageTag)
     }
+}
+
+private const val TAG = "ConvertScreen"
+
+/**
+ * Why the Convert button is disabled, for the log, or null when it is enabled: the same test as
+ * its `enabled`. On 1 December 2026 a Convert tap did nothing once with a v75 target selected;
+ * this and the tap's own log line tell a disabled button from a start that went nowhere.
+ */
+internal fun convertDisabledReason(nameError: Int?, convertible: Boolean?, chipRefused: Boolean): String? = when {
+    nameError != null -> "model name"
+    convertible == null -> "checkpoint not inspected yet"
+    !convertible -> "checkpoint not convertible"
+    chipRefused -> "chip refused"
+    else -> null
 }
 
 @SuppressLint("BatteryLife")
@@ -1009,21 +1025,32 @@ private fun ConvertScreen() {
                         )
                     }
 
+                    val disabledReason = convertDisabledReason(nameError, report?.convertible, chipRefusal != null)
+                    LaunchedEffect(disabledReason) {
+                        Log.i(TAG, disabledReason?.let { "Convert disabled: $it" } ?: "Convert enabled")
+                    }
                     Button(
                         onClick = {
+                            val tap = "model=${report?.model} target=${buildTarget?.id ?: "this phone"} " +
+                                "inpaintByDiff=$inpaintByDiff swap=$swap sdxlSwap=$sdxlSwap " +
+                                "sizes=${chosenVariants.sizes} longPrompt=${chosenVariants.longPrompt}"
                             // Not yet built on this phone (or only an older build's downloaded contexts).
                             val missing = !SdxlVae.isReady(context, buildTarget)
                             if (sdxlSwapInpaint && !SdxlInpaintDiff.isReady(context)) {
                                 // Asked first: the 5.1 GB difference is the big download (the conversion
                                 // fetches the VAE too if it is missing).
+                                Log.i(TAG, "Convert tap: SDXL inpaint difference dialog ($tap)")
                                 showInpaintDiffDialog = true
                             } else if (report?.model == CheckpointInfo.Model.SDXL && missing) {
+                                Log.i(TAG, "Convert tap: SDXL VAE dialog ($tap)")
                                 pendingConversionModel =
                                     if (sdxlSwap) CheckpointInfo.Model.SDXL_SWAP else CheckpointInfo.Model.SDXL
                                 showVaeDownloadDialog = true
                             } else if ((inpaintByDiff || (swap && swapInpaint)) && !InpaintDiff.isReady(context)) {
+                                Log.i(TAG, "Convert tap: SD1.5 inpaint difference dialog ($tap)")
                                 showInpaintDiffDialog = true
                             } else {
+                                Log.i(TAG, "Convert tap: start ($tap)")
                                 startConversion()
                             }
                         },

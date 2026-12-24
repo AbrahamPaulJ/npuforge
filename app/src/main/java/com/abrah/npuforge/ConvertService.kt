@@ -144,6 +144,10 @@ class ConvertService : Service() {
             if (sizes.isNotEmpty()) i.putExtra(EXTRA_SIZES, sizes.joinToString(","))
             if (longPrompt) i.putExtra(EXTRA_LONG_PROMPT, true)
             if (exportFormat != Converter.ExportFormat.ZIP) i.putExtra(EXTRA_EXPORT, exportFormat.id)
+            // With the onStartCommand line below: a Convert tap that showed nothing (1 December 2026,
+            // v75 target) reached the service or did not.
+            Log.i(TAG, "start: model=$model target=${target?.id ?: "this phone"} loras=${loras.size} " +
+                "inpaintDiff=$inpaintDiff sizes=$sizes longPrompt=$longPrompt export=${exportFormat.id}")
             context.startForegroundService(i)
         }
 
@@ -244,6 +248,8 @@ class ConvertService : Service() {
     )
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Log.i(TAG, "onStartCommand: action=${intent?.action} hasUri=${intent?.hasExtra(EXTRA_URI) == true} " +
+            "running=${conversion?.isCompleted == false}")
         if (intent?.action == ACTION_STOP) {
             conversion?.cancel()
             if (conversion == null || conversion?.isCompleted == true) {
@@ -382,6 +388,7 @@ class ConvertService : Service() {
                     (spec.substring(bar + 1).toFloatOrNull() ?: 1f)
             }
         if (uri == null) {
+            Log.w(TAG, "Not starting: the start carried no checkpoint uri")
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -700,6 +707,9 @@ class ConvertService : Service() {
                     )
                 }
             } catch (e: CancellationException) {
+                // Cancel, or anything else that cancels the scope: the form then comes back with
+                // no message (result stays Idle), so the log is the only record of why.
+                Log.w(TAG, "conversion cancelled", e)
                 report?.record("Conversion cancelled")
                 throw e
             } catch (e: Converter.Failure) {

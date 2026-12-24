@@ -108,7 +108,12 @@ the `tplconv` key-prefix patch with a test, FP8 checkpoints, Anima LoRA keys.
 - 231-token prompts need Nightmare SD1.5 code (chunked CLIP, the mask input
   bound by name) before the patch is usable.
 - *Convert* once did nothing with a v75 target selected (observed once, not
-  reproduced); log the branch the button handler takes.
+  reproduced; cause not found). The likeliest reading is a disabled button:
+  after the Activity is recreated the form and its target come back, but the
+  checkpoint report does not until the inspect ends. The next build logs it
+  (logcat tags `ConvertScreen` and `ConvertService`): why the button is
+  disabled, which branch a tap takes, the service start, a start with no
+  checkpoint and a cancellation's cause. Read those lines if it happens again.
 
 ### 8. Per-channel template weights (later)
 
