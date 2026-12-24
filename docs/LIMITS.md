@@ -164,9 +164,37 @@ Nightmare Mobile 1.6.033, the first version that reads the `INPAINT` marker and
 runs npuforge's float32 SD1.5 VAE (earlier versions fail every npuforge SD1.5
 export at `vae_encode`). Fancy-Ai inpaint support is unknown.
 
-Converting an ordinary 4-channel checkpoint into an inpainting model
-(add-difference) was measured but is not implemented. LoRA modules on
-`conv_in` do not fit the 9-channel weight and stop the conversion.
+An ordinary 4-channel checkpoint can also be converted into an inpainting model
+(add-difference): the app downloads the SD1.5 inpainting difference listed
+under Downloads and adds it after any LoRA
+([SD15-INPAINT.md](SD15-INPAINT.md#in-the-app)). A LoRA baked into a native
+9-channel inpaint checkpoint may carry a `conv_in` module trained on a
+4-channel UNet, so its delta is 4 input channels wide: that delta goes into
+channels 0 to 3 (the latent) and channels 4 to 8 (mask and masked image) keep
+the checkpoint's weights. Any other shape mismatch still stops the conversion.
+This is host-tested only (`tests/test_inpaint_lora.py`, `tplconv` against
+`tools/lora_merge.py`), not yet run on a phone; 1.0.13 and earlier stop the
+conversion with `lora delta ... does not fit weight`. Few adapters train
+`conv_in` at all (kohya's conv LoRAs leave it out; LyCORIS-style full adapters
+can include it).
+
+### SDXL inpainting checkpoints are refused
+
+Every SDXL template, plain and Swap, maps a 4-channel `conv_in`; there is no
+9-channel SDXL template. An SDXL checkpoint whose `conv_in` is wider (a
+9-channel inpainting UNet, or any other width) is refused when the file is
+inspected, in the app (`CheckpointInfo.convInRefusal`, so Convert stays
+disabled) and in the PC kit (`plan()`), with the same message: convert the
+regular version of the model and inpaint with it in the generating app.
+Before this check (reported by a tester, TG-040) such a file passed
+inspection as SDXL and an SDXL Swap conversion stopped in tplconv on
+`unet_conv_in_a_weight: source size or permutation rank mismatch`; with the
+PC kit's `--kind swap --features inp --experimental` the 9-wide inpaint
+difference would have been added on top of the UNet's own inpaint weights,
+with matching shapes and no error. Host-tested only (unit tests); no phone has
+inspected such a file with this build. Mapping a native 9-channel UNet into
+SDXL Swap's `inp` branch (channels 0-3 to the sample conv, 4-8 to the inpaint
+conv, no difference added) is an open option, not built.
 
 ### SD1.5 extra sizes and 231-token prompts
 
@@ -539,14 +567,20 @@ of adapter effect and broader adapter coverage remain outstanding.
   (`MODEL_GRAPH_OP_VALIDATION_ERROR`, three reports on 27 September). SD1.5
   conversions on these two chips now compile the integer VAE templates
   ([Builds for older chips](#builds-for-older-chips)). An integer-VAE export
-  renders in Nightmare on a v79 phone, but neither chip has run a conversion
-  or a render yet. Another SoC without fp16 still stops with a clear message.
+  renders in Nightmare on a v79 phone. An SM8735 converted SD1.5 with 1.0.13
+  and its log shows the integer VAE (`components_sd15/vae_encoder_int`,
+  2 December, GitHub #16). No correct render on an SM8735 or SM8635 is shown
+  yet: the only SM8735 renders, in Local Dream, ignored the prompt (#16). The
+  fp16 refusals reported on an SM8735 (#11 on 1.0.12, #17 with no version
+  given) match 1.0.12, which had no integer VAE. Another SoC without fp16
+  still stops with a clear message.
   On an SM8635 the phone's own conversion compiles with 4 MB of VTCM
   (`OldChip.ownVtcmMb`, written into a copy of the template's config):
   every template config asks 8 MB, and an SM8635 refuses an 8 MB context
   ("vtcm size 8388608 unsupported", err 0x138d, field log). The SM8735 has
   8 MB (Nightmare Mobile's DeviceProbe, measured with `--device_info`) and
-  keeps the configs as they are. Not yet compiled or run at 4 MB on any phone.
+  keeps the configs as they are. No phone has compiled or loaded a 4 MB
+  build yet (one compiled on a PC, 2026-12-24).
 - **SM7635 (7s Gen 3), SM7675 (7+ Gen 3) and SM7750 (7 Gen 4) are treated as
   chips without fp16.** Measured (QAIRT 2.50's x86 compiler, 2026-12-24): it
   refuses the app's fp16 SD1.5 VAE for their SoC models 73, 70 and 86 with "The
@@ -626,7 +660,8 @@ Limits:
   stays as the smallest v73 build, since a context may ask for less VTCM than
   the chip has, but it compiles 3.5 times slower (below) and its contexts are
   bigger (integer decoder 98.7 MB at 2 MB against 60.2 MB at 8 MB, host
-  compile). Nothing has been compiled for SoC 68 at 4 MB yet (2026-12-24).
+  compile). At 4 MB the integer VAE and the Swap UNet compile on a PC
+  ([PC.md](PC.md), 2026-12-24); no phone has loaded them.
 - **8s Gen 3 (SM8635) takes SD1.5 through an integer VAE.** The x86 compiler
   rejects the FP16 VAE graphs for SoC 68 (error 0xc26, the same failure as
   SM8735 below), so exports for the "v73, 4 MB" and "v73, 2 MB" targets, and
@@ -638,8 +673,8 @@ Limits:
   decoder 44 to 53 dB mean, 40 to 50 dB worst PSNR against fp32 over seven
   SD1.5 checkpoints (three held out), about 9 to 18 dB below the FP16 VAE;
   both graphs and the plain SD1.5 UNet compile for SoC 85, SoC 68 (2 and
-  8 MB) and SoC 43 with no FP16 kernels. SDXL has no integer VAE, so this
-  target is SD1.5 only.
+  8 MB) and SoC 43 with no FP16 kernels. The app has no integer SDXL VAE (the
+  PC kit's is an experiment, above), so this target is SD1.5 only.
 - **The "v73, 2 MB" export renders in Nightmare Mobile** (phone, S25 Ultra,
   DreamShaper 8, Nightmare 1.6.359, 2026-12-01,
   [notes/2026-12-01-phone-tests.md](../notes/2026-12-01-phone-tests.md)).
@@ -656,11 +691,13 @@ Limits:
   200 ms per UNet call against 99 ms and 390 to 580 ms per decode against 290
   to 306 ms, so a 20-step render takes about 8.7 s against 4.7 s while the HTP
   runs at full clock. That is a 2 MB tiling run on an 8 MB v79 and says
-  nothing about speed on a real SM8635. Not measured: any load or render on
-  an SM8735 or SM8635. The SD1.5 inpaint UNet compiles for SoC 85 (152.7 s)
-  and SoC 68 with 2 MB (154.4 s), and the SD1.5 Swap UNet for SoC 85 (203.4 s
-  against 201.5 s for SoC 43), all without an fp16 kernel (x86 compiler, a
-  24-core share of a Xeon Gold 6342, 2026-12-24); none was loaded on a phone.
+  nothing about speed on a real SM8635. Not measured: a correct render on
+  an SM8735 or SM8635 (the SM8735 renders in GitHub #16 ignored the prompt).
+  The SD1.5 inpaint UNet compiles for SoC 85 (152.7 s) and SoC 68 with 2 MB
+  (154.4 s), and the SD1.5 Swap UNet for SoC 85 (203.4 s against 201.5 s for
+  SoC 43) and for SoC 68 with 4 MB (593 s beside other jobs), without an fp16
+  kernel (x86 compiler, a 24-core share of a Xeon Gold 6342, 2026-12-24); none
+  was loaded on a phone. Never compiled: the Swap UNet for SoC 68 with 2 MB.
 - **Full SD1.5 export, measured in the app** (S25 Ultra, DreamShaper 8,
   2026-12-01, [notes/2026-12-01-oldchip-e2e.md](../notes/2026-12-01-oldchip-e2e.md)):
   *Build for v73* took 203.6 s against 176.6 s for the phone's own export,

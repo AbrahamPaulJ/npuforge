@@ -643,8 +643,9 @@ struct LoraSet {
 
     bool empty() const { return byKey.empty(); }
 
-    /** Adds every adapter's delta to `w` (checkpoint space), then rounds to fp16. */
-    void apply(const std::string& key, std::vector<float>& w) const {
+    /** Adds every adapter's delta to `w` (checkpoint space, `shape` its checkpoint shape),
+     *  then rounds to fp16. */
+    void apply(const std::string& key, std::vector<float>& w, const std::vector<int64_t>& shape) const {
         auto it = byKey.find(key);
         if (it == byKey.end()) return;
         // ⚠ Cached: the recipe reads an attention weight once per HEAD, so each
@@ -664,12 +665,25 @@ struct LoraSet {
             size_t rank = (size_t)ds[0];
             size_t in = down.size() / rank;      // in * kh * kw, flattened
             size_t out = up.size() / rank;
-            if (out * in != w.size())
-                die("%s: lora delta %zux%zu does not fit weight %zu", key.c_str(), out, in, w.size());
+            // An inpaint checkpoint's conv_in is 9 channels wide, but an adapter trained on a
+            // 4-channel UNet carries a 4-channel delta: it goes into the LEADING input channels
+            // (the latent), and the mask/masked-image channels are left as they are (not even
+            // `+ 0.0`, so a -0.0 there survives). Nothing else may differ in shape.
+            // Mirrors tools/lora_merge.py.
+            bool leading = false;
+            if (out * in != w.size()) {
+                static const std::string conv_in = "input_blocks.0.0.weight";
+                leading = key.size() >= conv_in.size() &&
+                          key.compare(key.size() - conv_in.size(), conv_in.size(), conv_in) == 0 &&
+                          shape.size() == 4 && ds.size() == 4 && (int64_t)out == shape[0] &&
+                          ds[2] == shape[2] && ds[3] == shape[3] && ds[1] < shape[1];
+                if (!leading)
+                    die("%s: lora delta %zux%zu does not fit weight %zu", key.c_str(), out, in, w.size());
+            }
             // Sum the rank-R product into a ZERO buffer, scale once, then add --
             // the same association as `W + scale * (up @ down)`. Folding the
             // scale into each term changes the float32 rounding.
-            std::vector<float> delta(w.size(), 0.0f);
+            std::vector<float> delta(out * in, 0.0f);
             for (size_t o = 0; o < out; o++) {
                 for (size_t r = 0; r < rank; r++) {
                     float a = up[o * rank + r];
@@ -679,7 +693,14 @@ struct LoraSet {
                     for (size_t i = 0; i < in; i++) dst[i] += a * drow[i];
                 }
             }
-            for (size_t k = 0; k < w.size(); k++) w[k] += m.scale * delta[k];
+            if (!leading) {
+                for (size_t k = 0; k < w.size(); k++) w[k] += m.scale * delta[k];
+            } else {
+                // Row o of the delta is channels 0..cn-1 of output o; `in` = cn * kh * kw.
+                size_t row = (size_t)(shape[1] * shape[2] * shape[3]);
+                for (size_t o = 0; o < out; o++)
+                    for (size_t i = 0; i < in; i++) w[o * row + i] += m.scale * delta[o * in + i];
+            }
         }
         // Match what a merged checkpoint saved as fp16 would hold.
         for (float& x : w) x = Safetensors::half_to_float(Safetensors::float_to_half(x));
@@ -754,7 +775,7 @@ std::vector<float> src_of(const Safetensors& st, const Entry& e) {
     // ⚠ BEFORE the head slice and the permute: LoRA is defined in checkpoint
     // space, so merging here lets the recipe split merged q/k/v exactly as
     // it splits any base weight.
-    if (g_loras) g_loras->apply(e.source, v);
+    if (g_loras) g_loras->apply(e.source, v, shape);  // checkpoint shape: the diff widens after
     if (g_inpaint_diff) apply_inpaint_diff(e.source, v, shape);
     if (g_in_prefix && shape.size() == 4 && e.head < 0) {
         size_t o = (size_t)shape[0], ci = (size_t)shape[1], k = (size_t)(shape[2] * shape[3]);

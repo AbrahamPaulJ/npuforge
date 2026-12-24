@@ -52,7 +52,7 @@ class LoraMergeTest(unittest.TestCase):
             '  for (int i = 2; i < argc; ++i) loras.add(argv[i], keys);\n'
             '  for (int i : {0, 1, 0, 2, 1, 3, 0}) {\n'
             '    std::vector<float> weight = {1, 2, 3, 4};\n'
-            '    loras.apply(keys[i], weight);\n'
+            '    loras.apply(keys[i], weight, {2, 2});\n'
             '    unsigned mask = 0;\n'
             '    for (int j = 0; j < 4; ++j)\n'
             '      if (loras.cache.count(keys[j])) mask |= (1u << j);\n'

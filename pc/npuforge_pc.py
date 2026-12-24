@@ -626,6 +626,17 @@ def plan(args, kit, header):
     family = detect_family(header)
     kind = args.kind
     inpaint_diff = False
+    # CheckpointInfo.convInRefusal: every SDXL template maps a 4-channel conv_in. A 9-channel
+    # inpainting UNet otherwise stops in tplconv with a size mismatch (TG-040), and under
+    # --features inp --experimental it would get the inpaint difference added a second time.
+    shape = (header.get("model.diffusion_model.input_blocks.0.0.weight") or {}).get("shape") or []
+    if family == "SDXL" and len(shape) > 1 and shape[1] != 4:
+        if shape[1] == 9:
+            raise Failure("This is a 9-channel SDXL inpainting checkpoint. npuforge converts SDXL checkpoints "
+                          "with a 4-channel UNet input only: convert the regular (non-inpainting) version of "
+                          "this model, and inpaint with it in the generating app.")
+        raise Failure("This SDXL UNet takes %d input channels; npuforge converts SDXL checkpoints with a "
+                      "4-channel UNet input only." % shape[1])
     if family == "SDXL":
         if kind == "inpaint":
             raise Failure("SDXL inpaint is offered only as an SDXL Swap feature, and the app keeps it off "
@@ -908,7 +919,8 @@ def main(argv=None):
 
     c = sub.add_parser("convert", help="convert a checkpoint into one export zip per target")
     c.add_argument("checkpoint", help="single-file SD1.5 or SDXL .safetensors")
-    c.add_argument("--target", default="v79", help="comma-separated target ids (see `targets`); default v79")
+    c.add_argument("--target", default="v79", help="comma-separated target ids (see `targets`); a custom:arch=<n>,soc=<n>[,vtcm=<MB>][,fp16=0|1] "
+                        "spec may sit in the list (v79,custom:arch=73,soc=68,vtcm=4,fp16=0); default v79")
     c.add_argument("--kind", choices=["plain", "inpaint", "swap"], default="plain",
                    help="plain (default; a 9-channel SD1.5 checkpoint is converted as inpaint), inpaint "
                         "(SD1.5: a plain checkpoint gains inpainting by add-difference), swap (SD1.5 Swap v3 / SDXL Swap)")

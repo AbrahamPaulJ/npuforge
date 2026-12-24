@@ -136,6 +136,67 @@ The same-checkpoint control must reproduce all 2,383 scales exactly.
 binary's md5** — the compile is not byte-reproducible. Two known-good pack md5s
 are in `docs/BUILD.md`.
 
+## 4b. Re-typing the FC weights per-channel (`pcb`, Linux host)
+
+Why: [PIPELINE.md](PIPELINE.md#re-typing-the-templates-weights-per-channel),
++1.9 dB on the v75 simulator at no context or compile-memory cost. The 2026-12-01
+artifacts were not kept, so a release needs this run. `pcb` keeps every activation
+encoding and uses no FP16, so the same files serve v73 without FP16 (8s Gen 4) and v73
+(8 Gen 2). It does not change the activation calibration.
+
+Input: the plain SD1.5 template source (`model_tpl.cpp` from `tpl_patch.py`, QAIRT 2.49,
+42,596,432 B) and its finalized `recipe.json`. Neither is in this repository.
+
+```sh
+tools/tpl_retype.py model_tpl.cpp recipe.json pcb.cpp pcb.json --fc i8axis
+tools/tpl_recipe_bin.py pcb.json recipe.bin
+tools/tpl_recipe_bin.py --decode recipe.bin check.json   # rule counts
+```
+
+Then `qnn-model-lib-generator` on `pcb.cpp` without `model.bin`, as in section 3, for the
+aarch64 lib the app ships and for an x86 lib for the simulator. `tpl_trim.pack` does not
+change: no template constant is re-typed.
+
+| gate | expected | catches |
+|---|---|---|
+| `tpl_retype.py` counts | `fc_i8axis` 88, `fc_bias_axis` + `fc_no_bias` = 88 | a missed FC |
+| decoded rule counts | `i8_axis` 954, `i32_axis_bias` 186, `i32_scalar` 109, `u8_asym` 109 (from 866 / 98 / 197 / 197) | a bias left per-tensor |
+| native against Python pack | `tplconv` and `tpl_apply.py apply pcb.json` byte-identical on DreamShaper 8 and one held-out checkpoint | a converter that disagrees with the reference |
+| simulator, held-out rows | about 41.6 dB DreamShaper 8 (base 39.6 dB). **About 16 dB means the FC biases stayed per-tensor** | the per-tensor bias trap |
+| phone | compile, then a same-seed render against the base template | anything the simulator does not model |
+
+`tpl_retype.py` re-types the FC biases with the weights every time and refuses
+`--fcbias keep`. A per-tensor bias next to per-channel weights compiles and runs, but
+simulates at about 16 dB.
+
+**The graph variants must be rebuilt too.** `assets/template/res/512x768.zst`,
+`768x512.zst` and `t231.zst` are zstd patches of the exact shipped lib. Their frame
+checksum makes them fail against any other lib, so a `pcb` lib with the old patches breaks
+every extra-size and 231-token conversion. Re-type each variant's source the same way, and
+check that its output recipe equals `pcb.json`, since the variants share the pack. Then
+rebuild each variant lib and `zstdpatch diff <pcb lib> <variant lib> res/<variant>.zst`.
+After that, update `SHIPPED_LIB` and `VARIANTS` in `tests/test_zstdpatch.py`.
+`VariantPatchGuardTest` checks with python-zstandard that every `res/*.zst` applies to the
+lib beside it. The variant rewrites are described in
+[notes/2026-12-01-sd15-512x768-231tok.md](../notes/2026-12-01-sd15-512x768-231tok.md).
+
+The lib, `recipe.bin` and the three patches ship together. An old lib with a new recipe,
+or the reverse, aborts at compose ("pack has N axis encodings, graph wants 1").
+
+Where they land. `recipe.bin` is TRACKED in git as `template/recipe.bin`, and every app
+build copies it into `app/src/main/assets/template/` (docs/BUILD.md). The lib and the
+patches are not tracked; they are supplied separately. Committing a `pcb`
+`template/recipe.bin` therefore breaks every SD1.5 conversion on any checkout whose local
+lib is still the old one, the release build and the PC kit (`pc/build_kit.sh` packs the
+app's assets) included. So the new lib and patches go out to every builder in the same
+change. That change also updates the old lib's SHA-256 (`cd9e13db…`) in docs/BUILD.md
+and in `SHIPPED_LIB` and `VARIANTS` in `tests/test_zstdpatch.py`, and the `recipe.bin`
+size in `template/README.md`. The entry count stays 2,383. With the assets present,
+`tests/test_tpl_retype.py` checks that the asset `recipe.bin` is the tracked one.
+
+The inpaint template can be re-typed the same way once its source is found. The Swap v3
+template cannot, because its source is missing.
+
 ## 5. What the render harness has to do
 
 Not in the repo, but it is only a driver around a generator. To judge a template

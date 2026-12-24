@@ -114,10 +114,17 @@ checkpoints, Anima LoRA keys.
 - **Integer SD1.5 VAE on a real SM8635 or SM8735**: renders on the v79 phone at
   48.7 to 49.6 dB against the FP16 VAE; load, speed and numerics on those chips
   need a tester. The 8s Gen 3 has 4 MB of VTCM, so it now has a "v73, 4 MB"
-  target; compile it for SoC 68 and score it (host simulator first) before
-  saying it is faster than the "v73, 2 MB" build, which is 3.5 times slower to
-  convert than 8 MB and about twice as slow to run on a v79.
-- Inpaint and Swap UNets for SoC 68 or 85: never compiled.
+  target, which compiles for SoC 68 on a PC (2026-12-24); score it (host
+  simulator first) before saying it is faster than the "v73, 2 MB" build,
+  which is 3.5 times slower to convert than 8 MB and about twice as slow to
+  run on a v79.
+- Inpaint and Swap UNets for chips without fp16 compile on a PC (2026-12-24:
+  inpaint for SoC 85 and for SoC 68 with 2 MB, Swap for SoC 85 and for SoC 68
+  with 4 MB; [docs/PC.md](docs/PC.md)). No phone has loaded one. Not compiled:
+  the Swap UNet for SoC 68 with 2 MB, the build that could fail, because the
+  HTP compiler once refused a Slice of a graph input larger than VTCM ("not
+  sufficiently tiled to fit in TCM", 2026-09-29) and the Swap UNet's
+  ControlNet `res_0` input is about 2.6 MB (projection from the templates).
 
 ### 7. Smaller follow-ups from the 1 December phone tests
 
@@ -128,7 +135,12 @@ checkpoints, Anima LoRA keys.
 - Repeat the SDXL conversion on an idle, cool phone (60 min 28 s with a
   34.7 min UNet compile on a warm, charging, in-use phone; cause unknown).
 - *Convert* once did nothing with a v75 target selected (observed once, not
-  reproduced); log the branch the button handler takes.
+  reproduced; cause not found). The likeliest reading is a disabled button:
+  after the Activity is recreated the form and its target come back, but the
+  checkpoint report does not until the inspect ends. The next build logs it
+  (logcat tags `ConvertScreen` and `ConvertService`): why the button is
+  disabled, which branch a tap takes, the service start, a start with no
+  checkpoint and a cancellation's cause. Read those lines if it happens again.
 
 ### 8. Per-channel template weights (later)
 
@@ -136,8 +148,13 @@ checkpoints, Anima LoRA keys.
 on SD1.5 at no size or compile-memory cost; adding int16 norm gammas gains 3.1
 dB, and int16 3x3 convs 5.8 to 6.6 dB for +541 MB of context and +43 % host
 compile memory (simulator only; [docs/PIPELINE.md](docs/PIPELINE.md#weight-formats-where-the-templates-error-is-2026-12-01)).
-The `pcb` artifacts were not kept, so shipping it needs a rebuild of the recipe
-and model lib, then a phone compile and render comparison.
+The `pcb` artifacts were not kept. The re-typing tool is in the repository now
+(`tools/tpl_retype.py`, host-tested on a synthetic template), so shipping it needs
+one Linux host run with the plain SD1.5 template source
+([docs/TEMPLATE-AUTHORING.md](docs/TEMPLATE-AUTHORING.md) section 4b). That run makes
+a new recipe, model lib and the three graph-variant patches, and checks them on the
+simulator. A phone compile and render comparison follow. The int16 norm and 3x3 arms
+also need converter rules 8 and 9 in the app.
 
 ## Standing priorities
 
@@ -179,9 +196,10 @@ The 9-channel template is built and phone-verified
 ([SD15-INPAINT.md](docs/SD15-INPAINT.md)), and add-difference for 4-channel
 checkpoints works with the hosted difference. Remaining: whether Fancy-Ai runs
 a 9-channel UNet and a float32 SD1.5 VAE; a compressed difference to cut the
-1.7 GB download; LoRA on `conv_in` for inpaint checkpoints (apply the
-4-channel delta to channels 0 to 3 instead of rejecting it); a removal fixture
-and a non-photoreal checkpoint.
+1.7 GB download; a phone conversion of an inpaint checkpoint with a LoRA that
+has a `conv_in` module (its 4-channel delta now goes into channels 0 to 3,
+host-tested in `tests/test_inpaint_lora.py`); a removal fixture and a
+non-photoreal checkpoint.
 
 ### SDXL Swap inpaint: the add-difference does not transfer
 

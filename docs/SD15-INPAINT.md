@@ -218,10 +218,16 @@ float32 VAE costs encoder 124 ms vs 83 ms and decoder 329 ms vs 175 ms, about
 
 ## Known limits
 
-- **LoRA touching `conv_in`.** `tplconv` rejects a LoRA delta whose shape does
-  not fit the weight, and an inpaint `conv_in` is 9-wide where adapters train a
-  4-wide one. Adapters without a `conv_in` module are unaffected. Untested on
-  an inpaint checkpoint in either case.
+- **LoRA touching `conv_in`: host-tested, not on a phone.** An inpaint
+  `conv_in` is 9 channels wide where adapters train a 4-wide one. `tplconv`
+  (and its reference `tools/lora_merge.py`) adds such a delta to channels 0 to
+  3 only and copies channels 4 to 8 unchanged, bit for bit, signed zeros
+  included; `tests/test_inpaint_lora.py` checks both against the definition
+  and each other, and that every other shape mismatch still stops the merge.
+  Up to 1.0.13 the conversion stopped there instead. With add-difference the
+  LoRA merges into the 4-wide custom `conv_in` before the difference widens
+  it, so that path never had the mismatch. No LoRA has been converted with an
+  inpaint checkpoint on a phone yet.
 - **Removal/erase fixtures untested.** Only the centre fill mask was scored.
 - **Calibration is DreamShaper-derived.** The text-to-image template's anime
   limitation ([LIMITS.md](LIMITS.md)) should be assumed to carry over.

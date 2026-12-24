@@ -161,12 +161,25 @@ def merge(base_path, lora_path, strength, out_path=None):
             delta = up @ down
         elif down.shape[-2:] == (1, 1):         # 1x1 conv
             delta = (up.reshape(up.shape[0], -1) @ down.reshape(down.shape[0], -1))
-            delta = delta.reshape(W.shape)
+            if delta.size == W.size:
+                delta = delta.reshape(W.shape)
+            else:                               # left for the shape check below
+                delta = delta.reshape(delta.shape + (1, 1))
         else:                                   # kxk conv: up is (out, r, 1, 1)
             delta = np.einsum("orij,rckl->ockl", up.reshape(up.shape[0], rank, 1, 1), down)
-        if delta.shape != W.shape:
+        if delta.shape == W.shape:
+            new = W + scale * delta
+        elif (W.ndim == 4 and delta.ndim == 4 and target.endswith("input_blocks.0.0.weight")
+              and delta.shape[0] == W.shape[0] and delta.shape[2:] == W.shape[2:]
+              and delta.shape[1] < W.shape[1]):
+            # An inpaint conv_in (9 channels) with an adapter trained on a 4-channel UNet:
+            # the delta goes into the leading (latent) channels only. The mask channels are
+            # copied, not `+ 0`, so a -0.0 there stays -0.0 as in tplconv.
+            channels = delta.shape[1]
+            new = W.copy()
+            new[:, :channels] = W[:, :channels] + scale * delta
+        else:
             raise SystemExit(f"{m}: delta {delta.shape} != weight {W.shape}")
-        new = W + scale * delta
         deltas.append(float(np.abs(scale * delta).max() / max(float(np.abs(W).max()), 1e-9)))
         merged[target] = new.astype(base[target].dtype)
         applied += 1

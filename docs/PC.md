@@ -43,7 +43,8 @@ multi-target run converts the weights once and repeats only the compile.
 
 `custom:arch=<n>,soc=<n>[,vtcm=<MB>][,fp16=0|1]` compiles for anything else
 QAIRT 2.50 accepts, alone or in a list (`--target custom:arch=73,soc=68,vtcm=4,v79`:
-a comma followed by `key=` stays inside the custom spec). Without `fp16=`, it is
+a comma followed by `key=` stays inside the custom spec). Kit 1 as hosted cannot take a custom
+spec: it split `--target` on every comma. A kit built from this tree can. Without `fp16=`, it is
 off for the SoC models QAIRT refuses fp16 for: 68, 85, 73 (7s Gen 3, SM7635),
 70 (7+ Gen 3, SM7675) and 86 (7 Gen 4, SM7750). The last three have no target
 of their own because their VTCM is unknown: give `vtcm=` yourself, or the build
@@ -69,7 +70,7 @@ v68 implementation), so it takes the integer VAE too.
 
 | Option | App equivalent |
 |---|---|
-| `--kind plain` (default) | Text-to-image (SD1.5) or the SDXL model |
+| `--kind plain` (default) | Text-to-image (SD1.5) or the SDXL model. An SDXL checkpoint whose `conv_in` is not 4 channels wide (a 9-channel SDXL inpainting UNet) is refused for every `--kind`, as in the app ([LIMITS.md](LIMITS.md#sdxl-inpainting-checkpoints-are-refused)) |
 | `--kind inpaint` | SD1.5 *Inpainting*: a 9-channel checkpoint as is, or a plain one plus the inpainting difference (1.7 GB download, cached; `--inpaint-diff-file` for a local copy) |
 | `--kind swap --features lora,cn,ip[,inp]` | Swap model; features not listed are dropped as in the app (`QNN_TPL_DROP`). Required here, because keeping `inp` downloads a 1.7 GB (SD1.5) or 5.1 GB (SDXL) difference; `none` keeps the bare model. SDXL `inp`, `conv`, `freeu`, `pag` and `couple` need `--experimental`, as in the app |
 | `--lora FILE[:STRENGTH]` | UNet and text-encoder LoRA merge (repeatable; not for Swap) |
@@ -133,7 +134,8 @@ Host checks, 1 December 2026, and one phone check. Details in
   prompts bit-identically to the phone's own export of the same checkpoint
   ([notes/2026-12-01-phone-tests-3.md](../notes/2026-12-01-phone-tests-3.md) §3).
   No PC-built SDXL, Swap, inpaint or older-arch export has been loaded on a
-  phone yet.
+  phone yet. Never compiled, on any host: the SD1.5 Swap UNet for SoC 68 with
+  2 MB (`v73_2mb`).
 
 - Packs and CLIP files from the kit's x86 converters were byte-identical to the
   APK's own converters (run under qemu) for DreamShaper 8 and sd_xl_base_1.0,

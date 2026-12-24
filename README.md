@@ -338,13 +338,16 @@ See [build instructions](docs/BUILD.md), [test coverage](docs/TESTING.md), and
 
 ### Known issues
 
-- **8s Gen 4 and 8s Gen 3 (SM8735, SM8635) are untested.** Their SD1.5
-  conversions now use the integer VAE, but no conversion or render has run on
-  either chip. Earlier reports also saw QAIRT 2.49 and newer UNets rejected on
-  the SM8735. The SM8635 has 4 MB of NPU memory (VTCM): the phone's own
-  conversion there compiles for 4 MB instead of the templates' 8 MB, which
-  the chip refuses, and a newer phone's *Build for: v73, 4 MB* or the PC
-  kit's `v73_4mb` target builds for it. Nothing has been compiled at 4 MB yet.
+- **8s Gen 4 and 8s Gen 3 (SM8735, SM8635) have no correct render yet.**
+  Their SD1.5 conversions use the integer VAE, and an SM8735 converted SD1.5
+  with 1.0.13 (GitHub #16), but its pictures in Local Dream ignored the
+  prompt (cause not found), and no SM8635 conversion is reported. Earlier
+  reports also saw QAIRT 2.49 and newer UNets rejected on the SM8735. The
+  SM8635 has 4 MB of NPU memory (VTCM): the phone's own conversion there
+  compiles for 4 MB instead of the templates' 8 MB, which the chip refuses,
+  and a newer phone's *Build for: v73, 4 MB* or the PC kit's `v73_4mb` target
+  builds for it. The 4 MB build compiles on a PC (2026-12-24); no phone has
+  loaded it.
   SDXL is not available on these chips: their NPU has no fp16, which the
   SDXL VAE built on the phone needs. Up to 1.0.13 the app found this out only
   at the VAE compile (`MODEL_GRAPH_OP_VALIDATION_ERROR` on a `Convert` node),

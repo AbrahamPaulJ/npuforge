@@ -50,8 +50,8 @@ object OldChip {
      * the phone compiler does on SM8735 (docs/LIMITS.md). An SD1.5 export for such a target uses
      * the integer VAE templates ([integerVae]); the SD1.5 UNet template and both
      * integer VAE graphs compile for SoC 68 at 2 MB VTCM (host x86 generator, 2026-12-01,
-     * notes/2026-12-01-integer-vae.md); 4 MB is not compiled yet. SDXL has no integer VAE, so
-     * [allowsSdxl] stays false.
+     * notes/2026-12-01-integer-vae.md); 4 MB compiles too (2026-12-24), no phone has loaded
+     * it. The app has no integer SDXL VAE, so [allowsSdxl] stays false.
      */
     enum class Target(val id: String, val arch: Int, val socModel: Int, val vtcmMb: Int, val fp16: Boolean = true) {
         V75("v75", 75, 57, 8),
@@ -160,7 +160,10 @@ object OldChip {
      */
     private val NO_FP16_SOCS = setOf("SM8735", "SM8635", "SM7635", "SM7675", "SM7750")
 
-    /** Whether the HTP of the phone with this `Build.SOC_MODEL` executes FP16. */
+    /**
+     * Whether the HTP of the phone with this `Build.SOC_MODEL` executes FP16. Normalized like
+     * [unsupportedChip], so an id with spaces or in lower case still takes the integer VAE.
+     */
     fun hasFp16(socModel: String): Boolean = socModel.trim().uppercase() !in NO_FP16_SOCS
 
     /**

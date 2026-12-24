@@ -389,9 +389,23 @@ never used while building), MistoonAnime as a non-calibration checkpoint:
 - Packs: every variant pack is byte-identical between native `tplconv` and
   `tools/tpl_apply.py`; the shipped `tplconv` already writes the `pcb` pack.
   `pcbn` and `pcbw16n` need rules 8 and 9 in `tplconv` (proposed patch, not
-  applied). A `pcb` recipe and `libqnn_model.so` must ship together; an old
+  applied: they change the app's converter, so they wait for that decision and a
+  release). A `pcb` recipe and `libqnn_model.so` must ship together; an old
   library with a new recipe aborts at compose.
+- **`tools/tpl_retype.py` (since 2026-12-24) is the `pcb` re-typing tool**, FC
+  weights only. It always re-types the FC biases with the weights and refuses
+  `--fcbias keep`, the 16 dB trap. It is host-tested on a synthetic template
+  (`tests/test_tpl_retype.py`), not yet run on the real template source.
+- `pcb` also needs new graph-variant patches. `res/512x768.zst`, `768x512.zst`
+  and `t231.zst` are zstd patches of the exact shipped lib, so a `pcb` lib with
+  the old ones fails every extra-size and 231-token conversion. The runbook is
+  [TEMPLATE-AUTHORING.md](TEMPLATE-AUTHORING.md) section 4b.
+- `pcb` keeps every activation encoding, so it does not touch the DreamShaper
+  activation calibration. It gained the same +1.8 dB on MistoonAnime, a checkpoint
+  the template was not calibrated on. It is not a fix for calibration-caused
+  render faults.
 - Not measured: phone compile memory and render speed of any arm. **The `pcb`
   template artifacts were not kept** (only scripts, score tables and the
   proposed patch, in `npuforge-work/2026-12-01-perchan/` beside the
-  repository): shipping `pcb` needs a rebuild of its recipe and model lib.
+  repository): shipping `pcb` needs a host run of section 4b (a new recipe, model
+  lib and variant patches), then a phone compile and render comparison.
