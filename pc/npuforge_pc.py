@@ -132,6 +132,14 @@ class Failure(Exception):
     pass
 
 
+def fp16_rejected(log):
+    """Whether a compile log is QAIRT refusing an FP16 graph on a SoC without fp16. Its lines read
+    "validating node QNN_DATATYPE_FLOAT_32_converted_input_QNN_DATATYPE_FLOAT_16 failed" and
+    "got MODEL_GRAPH_OP_VALIDATION_ERROR" (an SM8735, npuforge 1.0.13); neither contains "validate",
+    which this check looked for up to 2026-12-24, so it never matched."""
+    return "FLOAT_16" in log and ("VALIDATION_ERROR" in log or "validat" in log)
+
+
 def log(msg):
     print("[npuforge-pc] " + msg, flush=True)
 
@@ -448,7 +456,7 @@ class Job:
                  "--config_file", backend, "--log_level", "info"],
                 env=self.kit.qairt_env({"GRAPHREC_FILE": recording}), logf=self.logf, label="compile")
         except Failure as e:
-            if "FLOAT_16" in str(e) and "validate" in str(e):
+            if fp16_rejected(str(e)):
                 raise Failure("QAIRT reports no fp16 support for %s (SoC model %d), which the %s graph needs."
                               % (target.id, target.soc, component))
             raise

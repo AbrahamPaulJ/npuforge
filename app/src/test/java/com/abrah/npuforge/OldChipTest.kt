@@ -56,6 +56,21 @@ class OldChipTest {
     }
 
     @Test
+    fun sdxlIsRefusedOnPhonesWithoutFp16() {
+        // The SDXL VAE is an FP16 graph built on the phone; QAIRT rejects it at graph compose on
+        // SM8735 (8s Gen 4, an SDXL report on 1.0.13) and SM8635 (8s Gen 3). An imported VAE zip is
+        // used as it is, so it lifts the refusal.
+        for (soc in listOf("SM8735", "SM8635")) {
+            assertFalse(soc, OldChip.phoneTakesSdxl(soc, vaeImported = false))
+            assertTrue(soc, OldChip.phoneTakesSdxl(soc, vaeImported = true))
+        }
+        // Phones with FP16, and unknown SoCs (allowed, as in unsupportedChip).
+        for (soc in listOf("SM8550", "SM8650", "SM8750", "SM8850", "SM9999")) {
+            assertTrue(soc, OldChip.phoneTakesSdxl(soc, vaeImported = false))
+        }
+    }
+
+    @Test
     fun sdxlIsNotOfferedUntilMeasured() {
         // No target takes SDXL until the SDXL UNet under box64 is measured (OldChip.SDXL_MEASURED);
         // after that, still never v69.

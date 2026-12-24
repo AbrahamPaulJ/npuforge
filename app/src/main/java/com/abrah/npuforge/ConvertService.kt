@@ -293,6 +293,11 @@ class ConvertService : Service() {
                         try {
                             // The VAE build compiles on this phone's NPU too ([chipRefusal]).
                             chipRefusal()?.let { throw Converter.Failure(it) }
+                            // Its graphs are FP16: refused on a phone without FP16 before the
+                            // download, unless a VAE zip is already imported (OldChip.phoneTakesSdxl).
+                            if (!OldChip.hasFp16(Build.SOC_MODEL) && !SdxlVae.isReady(this@ConvertService, null)) {
+                                throw Converter.Failure(getString(R.string.sdxl_no_fp16, Build.SOC_MODEL))
+                            }
                             val diagnostic = ConversionReport(this@ConvertService, "SDXL VAE")
                             report = diagnostic
                             SdxlVae.ensure(
@@ -455,6 +460,13 @@ class ConvertService : Service() {
                     // Before anything is copied: a chip known to be too old fails only at the first
                     // compile, after the import and weight stages (an SM8350, 2026-11-30).
                     chipRefusal()?.let { throw Converter.Failure(it) }
+                    // The same for SDXL on a phone without FP16: its VAE would fail only after the
+                    // checkpoint copy, the CLIPs and the VAE download (OldChip.phoneTakesSdxl).
+                    if (model.isSdxl && target == null &&
+                        !OldChip.phoneTakesSdxl(Build.SOC_MODEL, SdxlVae.isReady(this@ConvertService, null))
+                    ) {
+                        throw Converter.Failure(getString(R.string.sdxl_no_fp16, Build.SOC_MODEL))
+                    }
                     work.deleteRecursively()
                     work.mkdirs()
                     diagnostic.record("Conversion workspace: ${work.absolutePath}")

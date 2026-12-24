@@ -62,8 +62,21 @@ matching stamp, such as those downloaded contexts, is rebuilt; a VAE zip
 imported in the Utility tab is used as is. Both VAE graphs are included, even
 for a text-to-image workload that uses only the decoder; the phone-built
 encoder has not yet been exercised by an img2img or inpaint render. Phones
-without fp16 (SM8735, SM8635) cannot compile the FP16 SDXL VAE and stop with a
-clear message instead of exporting a model that fails at decode.
+without fp16 (SM8735, SM8635) cannot compile the FP16 SDXL VAE: QAIRT rejects
+its float32 to float16 `Convert` node at graph compose
+(`MODEL_GRAPH_OP_VALIDATION_ERROR`, reported on an 8s Gen 4 with 1.0.13; the
+x86 compiler gives the same error for a small FP16 graph when only the SoC
+model changes from 43 to 85, `notes/2026-12-01-fp16-free-vae.md`). Memory is
+not the cause: the graph is rejected at compose, before its heap matters. Up
+to 1.0.13 the app reached that error only after copying the checkpoint,
+writing the CLIPs and downloading the VAE source. The next release refuses
+SDXL on these phones on the convert screen and in the service, before any
+download or build (`OldChip.phoneTakesSdxl`, 2026-12-24), unless an SDXL VAE
+zip has been imported in the Utility tab.
+An SDXL UNet compiled on an SM8735 has run there (Nightmare #160), so the VAE
+is the only known block; no fp16-free SDXL VAE exists yet, and Nightmare's
+SDXL VAE path reads float32 I/O only, so an integer (uint16 I/O) one would
+also need a Nightmare change.
 
 **Grey dots in SDXL renders come from Mr.J's decoder, not from the phone-built
 one** (phone, S25 Ultra, Nightmare Mobile 1.6.359, 2026-12-01). Six portraits

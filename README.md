@@ -341,7 +341,12 @@ See [build instructions](docs/BUILD.md), [test coverage](docs/TESTING.md), and
   the SM8735. On the SM8635 the phone's own conversion keeps the templates'
   8 MB VTCM setting for its 2 MB NPU, which may not load; a newer phone's
   *Build for: v73, 2 MB* or the PC kit's `v73_2mb` target builds for 2 MB.
-  SDXL is not available on these chips.
+  SDXL is not available on these chips: their NPU has no fp16, which the
+  SDXL VAE built on the phone needs. Up to 1.0.13 the app found this out only
+  at the VAE compile (`MODEL_GRAPH_OP_VALIDATION_ERROR` on a `Convert` node),
+  after copying the checkpoint and downloading the VAE source; the next
+  release refuses SDXL on these phones before any download or build, unless
+  an SDXL VAE zip has been imported in the Utility tab.
 - **SDXL conversion on the phone is slow and writes heavily to flash**: about
   40 minutes and 0.3 TB on a Galaxy S25 Ultra
   ([above](#sdxl-on-the-phone-writes-about-03-tb-to-flash)).

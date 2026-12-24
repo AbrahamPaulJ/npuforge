@@ -178,6 +178,7 @@
     <string name="oldchip_importing">Импорт…</string>
     <string name="oldchip_imported">Инструменты для старых чипов установлены.</string>
     <string name="chip_unsupported">Чип этого телефона (%1$s) не может конвертировать модели: нужен NPU Snapdragon 8 Gen 1 или новее. Модели для других телефонов можно конвертировать на ПК.</string>
+    <string name="sdxl_no_fp16">Для SDXL нужен NPU с поддержкой fp16, а у чипа этого телефона (%1$s) её нет. Он может конвертировать модели SD1.5.</string>
     <string name="export_as_label">Экспорт как</string>
     <string name="export_as_zip">Zip</string>
     <string name="export_as_folder">Папка</string>

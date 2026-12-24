@@ -152,6 +152,17 @@ object OldChip {
     fun hasFp16(socModel: String): Boolean = socModel !in NO_FP16_SOCS
 
     /**
+     * Whether an SDXL conversion for this phone itself (no [Target]) can run on the phone with this
+     * `Build.SOC_MODEL`. Its VAE ([SdxlVae]) is an FP16 graph compiled on the phone, and QAIRT
+     * rejects it on a HTP without FP16 at graph compose ("QNN_DATATYPE_FLOAT_32_converted_input_
+     * QNN_DATATYPE_FLOAT_16 ... MODEL_GRAPH_OP_VALIDATION_ERROR", an SM8735 in 1.0.13), after the
+     * checkpoint copy, the CLIPs and the 335 MB VAE download. An imported SDXL VAE zip
+     * ([vaeImported], Utility tab) is used as it is and skips that compile, so it is spared.
+     * Unknown SoCs stay allowed, as in [unsupportedChip]. The 8 Gen 1 refusal is a separate check.
+     */
+    fun phoneTakesSdxl(socModel: String, vaeImported: Boolean): Boolean = hasFp16(socModel) || vaeImported
+
+    /**
      * Whether an SD1.5 export uses the integer VAE templates (`components_sd15/vae_encoder_int`,
      * `vae_decoder_int`: int8 weights, uint16 activations, uint16 graph I/O) instead of the FP16
      * ones: when its contexts are for a SoC without FP16, this phone's own ([hasFp16], from
