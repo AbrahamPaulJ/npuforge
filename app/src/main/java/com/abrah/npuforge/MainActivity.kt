@@ -1024,6 +1024,15 @@ private fun ConvertScreen() {
                         )
                     }
 
+                    val canConvert = report?.convertible == true && chipRefusal == null && !sdxlRefusal
+                    if (CheckpointInfo.suggestsPcKit(report?.model, canConvert)) {
+                        Text(
+                            stringResource(R.string.sdxl_pc_kit_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
                     Button(
                         onClick = {
                             // Not yet built on this phone (or only an older build's downloaded contexts).
@@ -1042,8 +1051,7 @@ private fun ConvertScreen() {
                                 startConversion()
                             }
                         },
-                        enabled = nameError == null && report?.convertible == true && chipRefusal == null &&
-                            !sdxlRefusal,
+                        enabled = nameError == null && canConvert,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
                     ) {

@@ -171,6 +171,7 @@
     <string name="oldchip_imported">旧芯片工具已安装。</string>
     <string name="chip_unsupported">本机芯片（%1$s）无法转换模型：转换需要骁龙 8 Gen 1 或更新的 NPU。可以在电脑上为其他手机转换模型。</string>
     <string name="sdxl_no_fp16">SDXL 需要支持 fp16 的 NPU，本机芯片（%1$s）不支持。本机可以转换 SD1.5 模型。</string>
+    <string name="sdxl_pc_kit_hint">用电脑上的 npuforge PC 工具包转换 SDXL 更快，也不会大量写入本机存储。</string>
     <string name="export_as_label">导出为</string>
     <string name="export_as_zip">Zip</string>
     <string name="export_as_folder">文件夹</string>

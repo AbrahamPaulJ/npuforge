@@ -95,6 +95,13 @@ object CheckpointInfo {
         val isSdxl: Boolean get() = this == SDXL || this == SDXL_SWAP
     }
 
+    /**
+     * Whether the convert screen points to the PC kit (docs/PC.md): for an SDXL checkpoint this phone
+     * can convert ([canConvert]), because that writes about 0.3 TB to its storage (docs/LIMITS.md).
+     * A hint only; it never holds the conversion back.
+     */
+    fun suggestsPcKit(model: Model?, canConvert: Boolean): Boolean = canConvert && model?.isSdxl == true
+
     private const val UNET = "model.diffusion_model."
     private const val VAE = "first_stage_model."
     private const val CLIP = "cond_stage_model."
