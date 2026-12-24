@@ -9,6 +9,7 @@ import android.os.StatFs
 import android.os.SystemClock
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.time.Instant
 import java.util.UUID
 
@@ -16,7 +17,7 @@ import java.util.UUID
 class ConversionReport(private val context: Context, model: String) : AutoCloseable {
     val file = File(File(context.filesDir, "conversion-reports").apply { mkdirs() },
         "conversion-${System.currentTimeMillis()}-${UUID.randomUUID()}.txt")
-    private val writer = file.bufferedWriter()
+    private val lines = ReportLines(file.outputStream())
     private val started = SystemClock.elapsedRealtime()
     /** This process's storage counters at the start, for the whole-conversion total at [close]. */
     private val startIo = ProcIo.read("self")
@@ -36,11 +37,10 @@ class ConversionReport(private val context: Context, model: String) : AutoClosea
         snapshot()
     }
 
+    /** Adds one line. Never throws: a line the storage refuses is dropped ([ReportLines]). */
     @Synchronized
     fun record(line: String) {
-        writer.append("${Instant.now()} +${SystemClock.elapsedRealtime() - started}ms ")
-            .append(line).append('\n')
-        writer.flush()
+        lines.add("${Instant.now()} +${SystemClock.elapsedRealtime() - started}ms $line")
     }
 
     fun snapshot(pid: Long? = null) {
@@ -112,6 +112,45 @@ class ConversionReport(private val context: Context, model: String) : AutoClosea
             record(ProcIo.summary("the whole conversion (app and its tools)",
                 (SystemClock.elapsedRealtime() - started) / 1000, total, null))
         }
-        writer.close()
+        lines.close()
+    }
+}
+
+/**
+ * The report file, one write per line. ⚠ A line that cannot be written is dropped, never thrown.
+ * The report is written from the conversion's catch and finally blocks, and on a full disk (most
+ * often while the checkpoint is copied in) its own IOException replaced the conversion's failure
+ * there: the service's coroutine has no handler for it, so the app closed with no message. Once
+ * writes work again, the next line is preceded by a count of the lines lost.
+ */
+internal class ReportLines(private val out: OutputStream) {
+    /** Lines lost to write errors since the report was opened. */
+    var lost = 0
+        private set
+    private var unreported = 0
+    private var lastError: String? = null
+
+    @Synchronized
+    fun add(line: String) {
+        try {
+            if (unreported > 0) {
+                out.write("($unreported earlier lines could not be written: $lastError)\n".toByteArray(Charsets.UTF_8))
+                unreported = 0
+            }
+            out.write((line + "\n").toByteArray(Charsets.UTF_8))
+        } catch (e: IOException) {
+            lost++
+            unreported++
+            lastError = e.message ?: e.javaClass.simpleName
+        }
+    }
+
+    @Synchronized
+    fun close() {
+        try {
+            out.close()
+        } catch (e: IOException) {
+            // Nothing left to tell: the file is as complete as the storage allowed.
+        }
     }
 }
