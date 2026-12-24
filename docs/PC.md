@@ -54,7 +54,8 @@ target chip and is expected to run on newer ones (as for the app's older-chip
 builds); only the targets below were measured.
 
 Refusals mirror the app: SDXL needs v73 or newer with fp16 (not v69, v68,
-`v73_4mb`, `v73_2mb` or `v73_nofp16`); SD1.5 on an fp16-less target uses the integer
+`v73_4mb`, `v73_2mb` or `v73_nofp16`; `--sdxl-int-vae` below lifts that for
+the last three, as an experiment); SD1.5 on an fp16-less target uses the integer
 VAE (`vae_encoder_int`, `vae_decoder_int`). v68 has no fp16 HTP operations:
 the fp16 VAE failed to prepare for it (`QNN_Convert` and `GroupNorm` have no
 v68 implementation), so it takes the integer VAE too.
@@ -68,6 +69,7 @@ v68 implementation), so it takes the integer VAE too.
 | `--kind swap --features lora,cn,ip[,inp]` | Swap model; features not listed are dropped as in the app (`QNN_TPL_DROP`). Required here, because keeping `inp` downloads a 1.7 GB (SD1.5) or 5.1 GB (SDXL) difference; `none` keeps the bare model. SDXL `inp`, `conv`, `freeu`, `pag` and `couple` need `--experimental`, as in the app |
 | `--lora FILE[:STRENGTH]` | UNet and text-encoder LoRA merge (repeatable; not for Swap) |
 | `--clip-skip 1\|2` | SD1.5 clip skip (default 2) |
+| `--sdxl-int-vae FOLDER` | None. Experimental: SDXL for a target without fp16, with the integer SDXL VAE's two recordings (`vae_encoder.qgr`, `vae_decoder.qgr`, not hosted). A plain UNet's float32 inputs and outputs become 16-bit integers. No phone has run the result |
 | `--prediction auto\|eps\|v` | Prediction type; `auto` reads checkpoint metadata, then falls back to eps |
 | `--name`, `--out`, `--work`, `--keep-work`, `--cache` | Export name, folders; the SDXL VAE and downloads are cached per target in `~/.cache/npuforge-pc` |
 
@@ -135,6 +137,13 @@ Host checks, 1 December 2026, and one phone check. Details in
 - Every context reported the configured `dspArch` / `socModel` / VTCM:
   v81, v79, v75, v73_2mb (integer VAE), v73_nofp16 (integer VAE), v69, v68.
   `v73_4mb` has not been compiled yet (added 2026-12-24).
+- 2026-12-24, a 24-core share of a Xeon Gold 6342 (rented), hosted kit zip:
+  SDXL base for v75 and v73 in one run, 3750 s, peak RSS 15.6 GB, zips of
+  3,916,694,905 and 3,916,412,241 bytes (UNet compile 1158 and 1238 s, VAE
+  464 and 550 s, other compiles running beside it). SD1.5 Swap with LoRA,
+  ControlNet and IP-Adapter for v73 and v73_nofp16: 612 s, 5.7 GB. SD1.5
+  inpaint for v73_nofp16 and v73_2mb: 851 s, 5.5 GB. Contexts read back with
+  the right arch, SoC and VTCM; none loaded on a phone.
 - SD1.5, one target: 1014 s in WSL (8 vCPUs), 290 to 450 s on a 32-core host;
   peak RSS 5.0 to 5.5 GB. SDXL, v79 + v75: 3042 s on the 32-core host, peak
   RSS 15.6 GB (SDXL Swap 18.0 GB). Each extra target repeats only the compiles.

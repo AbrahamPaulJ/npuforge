@@ -73,10 +73,16 @@ writing the CLIPs and downloading the VAE source. The next release refuses
 SDXL on these phones on the convert screen and in the service, before any
 download or build (`OldChip.phoneTakesSdxl`, 2026-12-24), unless an SDXL VAE
 zip has been imported in the Utility tab.
-An SDXL UNet compiled on an SM8735 has run there (Nightmare #160), so the VAE
-is the only known block; no fp16-free SDXL VAE exists yet, and Nightmare's
-SDXL VAE path reads float32 I/O only, so an integer (uint16 I/O) one would
-also need a Nightmare change.
+An SDXL **Swap** UNet compiled on an SM8735 has run there, about 2 s a step
+(Nightmare #160): all its inputs and outputs are integers. A **plain** SDXL
+UNet is refused for SoC 85 like the VAE, for its six float32 inputs and
+outputs (0xc26 on their `Convert` ops, x86 compiler, 2026-12-24); with those
+as 16-bit integers it compiles for SoC 85 and for SoC 68 with 4 MB. An integer
+SDXL VAE exists since the same day and compiles for both. **No phone has
+loaded it**, and Nightmare's SDXL VAE path copies float32 without reading the
+type: a version without that change must not get an integer SDXL VAE. Sizes,
+times and quality:
+[notes/2026-12-24-sdxl-without-fp16.md](../notes/2026-12-24-sdxl-without-fp16.md).
 
 **Grey dots in SDXL renders come from Mr.J's decoder, not from the phone-built
 one** (phone, S25 Ultra, Nightmare Mobile 1.6.359, 2026-12-01). Six portraits
@@ -615,7 +621,10 @@ Limits:
   to 306 ms, so a 20-step render takes about 8.7 s against 4.7 s while the HTP
   runs at full clock. That is a 2 MB tiling run on an 8 MB v79 and says
   nothing about speed on a real SM8635. Not measured: any load or render on
-  an SM8735 or SM8635, and the SD1.5 inpaint and Swap UNets for SoC 68 or 85.
+  an SM8735 or SM8635. The SD1.5 inpaint UNet compiles for SoC 85 (152.7 s)
+  and SoC 68 with 2 MB (154.4 s), and the SD1.5 Swap UNet for SoC 85 (203.4 s
+  against 201.5 s for SoC 43), all without an fp16 kernel (x86 compiler, a
+  24-core share of a Xeon Gold 6342, 2026-12-24); none was loaded on a phone.
 - **Full SD1.5 export, measured in the app** (S25 Ultra, DreamShaper 8,
   2026-12-01, [notes/2026-12-01-oldchip-e2e.md](../notes/2026-12-01-oldchip-e2e.md)):
   *Build for v73* took 203.6 s against 176.6 s for the phone's own export,
