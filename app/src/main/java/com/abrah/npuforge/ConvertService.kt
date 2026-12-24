@@ -294,8 +294,8 @@ class ConvertService : Service() {
                             // The VAE build compiles on this phone's NPU too ([chipRefusal]).
                             chipRefusal()?.let { throw Converter.Failure(it) }
                             // Its graphs are FP16: refused on a phone without FP16 before the
-                            // download, unless a VAE zip is already imported (OldChip.phoneTakesSdxl).
-                            if (!OldChip.hasFp16(Build.SOC_MODEL) && !SdxlVae.isReady(this@ConvertService, null)) {
+                            // download (OldChip.phoneTakesSdxl).
+                            if (!OldChip.phoneTakesSdxl(Build.SOC_MODEL)) {
                                 throw Converter.Failure(getString(R.string.sdxl_no_fp16, Build.SOC_MODEL))
                             }
                             val diagnostic = ConversionReport(this@ConvertService, "SDXL VAE")
@@ -463,9 +463,7 @@ class ConvertService : Service() {
                     // The same for SDXL on a phone without FP16: its VAE would fail only after the
                     // checkpoint copy, the CLIPs and the VAE download (OldChip.phoneTakesSdxl).
                     // targetId, not target: an unknown target id keeps its own message below.
-                    if (model.isSdxl && targetId == null &&
-                        !OldChip.phoneTakesSdxl(Build.SOC_MODEL, SdxlVae.isReady(this@ConvertService, null))
-                    ) {
+                    if (model.isSdxl && targetId == null && !OldChip.phoneTakesSdxl(Build.SOC_MODEL)) {
                         throw Converter.Failure(getString(R.string.sdxl_no_fp16, Build.SOC_MODEL))
                     }
                     work.deleteRecursively()
@@ -602,7 +600,7 @@ class ConvertService : Service() {
                             val componentWork = File(work, component).apply { mkdirs() }
                             step++
                             post(getString(weightsStage))
-                            // Integer VAE for a SoC without FP16 (SM8735, SM8635, the v73 4 MB and 2 MB targets).
+                            // Integer VAE for a SoC without FP16 (OldChip.integerVae).
                             val vaeDirectory = OldChip.vaeTemplateDirectory(
                                 model.componentDirectory, component, target, Build.SOC_MODEL,
                             )

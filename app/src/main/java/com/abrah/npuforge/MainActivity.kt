@@ -314,13 +314,9 @@ private fun ConvertScreen() {
     // and Convert stays disabled. The service refuses again for starts that skip this screen.
     val chipRefusal = remember { OldChip.unsupportedChip(Build.SOC_MODEL) }
     // SDXL for this phone itself on a chip without FP16 (OldChip.phoneTakesSdxl): said up front, and
-    // Convert stays disabled, so the VAE download prompt is never reached. Read on every
-    // recomposition, not remembered: a VAE zip imported in the Utility tab lifts it. hasFp16 comes
-    // first so that phones with FP16 skip the file reads of isReady, which would otherwise run on
-    // the main thread at every progress line of a conversion (state is collected above).
+    // Convert stays disabled, so the VAE download prompt is never reached.
     val sdxlRefusal = report?.model?.isSdxl == true && buildTarget == null &&
-        !OldChip.hasFp16(Build.SOC_MODEL) &&
-        !OldChip.phoneTakesSdxl(Build.SOC_MODEL, SdxlVae.isReady(context, null))
+        !OldChip.phoneTakesSdxl(Build.SOC_MODEL)
     // Export as a zip (default) or as a folder of the same files (Converter.ExportFormat). Kept
     // across checkpoints.
     var exportFormatId by rememberSaveable { mutableStateOf(Converter.ExportFormat.ZIP.id) }

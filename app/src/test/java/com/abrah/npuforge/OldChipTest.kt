@@ -32,7 +32,9 @@ class OldChipTest {
         assertEquals(listOf(OldChip.Target.V69), OldChip.targetsFor(OldChip.archOf("SM8635")))
         // The oldest supported arch and unknown chips get no selector at all.
         assertTrue(OldChip.targetsFor(OldChip.archOf("SM8450")).isEmpty())
-        assertTrue(OldChip.targetsFor(OldChip.archOf("SM7550")).isEmpty())
+        for (soc in listOf("SM7550", "SM7635", "SM7675", "SM7750")) {
+            assertTrue(soc, OldChip.targetsFor(OldChip.archOf(soc)).isEmpty())
+        }
     }
 
     @Test
@@ -49,8 +51,18 @@ class OldChipTest {
             )
         }
         assertFalse(OldChip.integerVae(OldChip.Target.V73, socModel = "SM8735"))
-        assertTrue(OldChip.integerVae(null, socModel = "SM8735"))
-        assertTrue(OldChip.integerVae(null, socModel = "SM8635"))
+        // The 7-series ids: the same refusal from the same compiler (SoC models 73, 70 and 86,
+        // 2026-12-24); no phone tried.
+        for (soc in listOf("SM8735", "SM8635", "SM7635", "SM7675", "SM7750", " sm7635 ")) {
+            assertFalse(soc, OldChip.hasFp16(soc))
+            assertTrue(soc, OldChip.integerVae(null, socModel = soc))
+            for (component in listOf("vae_encoder", "vae_decoder")) {
+                assertEquals(
+                    "components_sd15/${component}_int",
+                    OldChip.vaeTemplateDirectory("components_sd15", component, null, soc),
+                )
+            }
+        }
         assertFalse(OldChip.integerVae(null, socModel = "SM8750"))
         assertFalse(OldChip.integerVae(null, socModel = "SM8550"))
         assertEquals(
@@ -67,15 +79,26 @@ class OldChipTest {
     @Test
     fun sdxlIsRefusedOnPhonesWithoutFp16() {
         // The SDXL VAE is an FP16 graph built on the phone; QAIRT rejects it at graph compose on
-        // SM8735 (8s Gen 4, an SDXL report on 1.0.13) and SM8635 (8s Gen 3). An imported VAE zip is
-        // used as it is, so it lifts the refusal.
-        for (soc in listOf("SM8735", "SM8635")) {
-            assertFalse(soc, OldChip.phoneTakesSdxl(soc, vaeImported = false))
-            assertTrue(soc, OldChip.phoneTakesSdxl(soc, vaeImported = true))
+        // SM8735 (8s Gen 4, an SDXL report on 1.0.13), SM8635 (8s Gen 3) and three 7-series chips.
+        for (soc in listOf("SM8735", "SM8635", "SM7635", "SM7675", "SM7750")) {
+            assertFalse(soc, OldChip.phoneTakesSdxl(soc))
         }
         // Phones with FP16, and unknown SoCs (allowed, as in unsupportedChip).
         for (soc in listOf("SM8550", "SM8650", "SM8750", "SM8850", "SM9999")) {
-            assertTrue(soc, OldChip.phoneTakesSdxl(soc, vaeImported = false))
+            assertTrue(soc, OldChip.phoneTakesSdxl(soc))
+        }
+    }
+
+    @Test
+    fun anImportedVaeDoesNotLiftTheSdxlRefusal() {
+        // An FP16 VAE zip cannot run on these chips, the plain SDXL UNet is refused there too, and
+        // an import is not checked for its tensor types. So no caller may weigh the VAE cache in
+        // the refusal: the check takes the chip alone, and both callers use it that way.
+        val sources = File("src/main/java/com/abrah/npuforge")
+        for ((name, calls) in listOf("ConvertService.kt" to 2, "MainActivity.kt" to 1)) {
+            val text = File(sources, name).readText()
+            assertEquals(name, calls, Regex("!OldChip\\.phoneTakesSdxl\\(Build\\.SOC_MODEL\\)").findAll(text).count())
+            assertFalse(name, Regex("phoneTakesSdxl\\([^)]*\\)\\s*(&&|\\|\\|)\\s*!?SdxlVae").containsMatchIn(text))
         }
     }
 
@@ -139,6 +162,8 @@ class OldChipTest {
         assertEquals(4, OldChip.ownVtcmMb("SM8635"))
         assertEquals(4, OldChip.ownVtcmMb(" sm8635 "))
         for (soc in listOf("SM8735", "SM8550", "SM8650", "SM8750")) assertNull(soc, OldChip.ownVtcmMb(soc))
+        // Unknown VTCM: no size is guessed, the template config stays.
+        for (soc in listOf("SM7635", "SM7675", "SM7750")) assertNull(soc, OldChip.ownVtcmMb(soc))
         assertEquals(sd15.replace("\"vtcm_mb\": 8", "\"vtcm_mb\": 4"), OldChip.withVtcm(sd15, 4))
         assertEquals(sdxl.replace("\"vtcm_mb\":8", "\"vtcm_mb\":4"), OldChip.withVtcm(sdxl, 4))
     }

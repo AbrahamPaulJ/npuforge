@@ -36,6 +36,18 @@ class PcTargetsTest(unittest.TestCase):
         ts = pc.parse_targets("v79, custom:arch=73,soc=68,vtcm=4")
         self.assertEqual([t.id for t in ts], ["v79", "v73_soc68_4mb"])
 
+    def test_a_custom_target_for_a_soc_without_fp16_has_it_off(self):
+        # 68 SM8635, 85 SM8735, 73 SM7635, 70 SM7675, 86 SM7750.
+        for soc in (68, 85, 73, 70, 86):
+            self.assertFalse(pc.find_target("custom:arch=73,soc=%d,vtcm=2" % soc).fp16, soc)
+        self.assertTrue(pc.find_target("custom:arch=73,soc=43").fp16)
+        self.assertTrue(pc.find_target("custom:arch=73,soc=73,fp16=1").fp16)
+
+    def test_the_table_agrees_with_the_socs_without_fp16(self):
+        for t in pc.TARGETS:
+            if t.soc in pc.NO_FP16_SOCS:
+                self.assertFalse(t.fp16, t.id)
+
     def test_a_plain_list(self):
         self.assertEqual([t.id for t in pc.parse_targets("v79,v75,v73_2mb")], ["v79", "v75", "v73_2mb"])
 

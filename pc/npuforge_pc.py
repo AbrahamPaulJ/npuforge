@@ -62,9 +62,16 @@ TARGETS = [
            note="experimental, integer SD1.5 VAE; the app does not support v68"),
 ]
 
+# SoC models QAIRT 2.50's x86 compiler refuses FP16 for ("The SocModel doesn't support FP16"), as in
+# OldChip.NO_FP16_SOCS: SM8635, SM8735 (2026-12-01), SM7675, SM7635, SM7750 (2026-12-24, no phone
+# tried). The last three have no row above because their VTCM is unknown: name them with
+# custom:...,vtcm=<MB>. Without vtcm= a custom target asks for 8 MB, the default for any SoC.
+NO_FP16_SOCS = {68, 85, 70, 73, 86}
+
 
 def find_target(spec):
-    """A target id from TARGETS, or custom:arch=73,soc=43,vtcm=8[,fp16=0]."""
+    """A target id from TARGETS, or custom:arch=73,soc=43,vtcm=8[,fp16=0]. Without fp16=, a SoC in
+    NO_FP16_SOCS gets fp16 off and any other gets it on."""
     for t in TARGETS:
         if t.id == spec:
             return t
@@ -74,7 +81,7 @@ def find_target(spec):
             arch, soc, vtcm = int(kv["arch"]), int(kv["soc"]), int(kv.get("vtcm", "8"))
         except (KeyError, ValueError):
             raise Failure("a custom target needs arch=<int>,soc=<int>[,vtcm=<MB>][,fp16=0|1]")
-        fp16 = kv.get("fp16", "1") not in ("0", "false", "no")
+        fp16 = kv.get("fp16", "0" if soc in NO_FP16_SOCS else "1") not in ("0", "false", "no")
         return Target("v%d_soc%d" % (arch, soc) + ("" if vtcm == 8 else "_%dmb" % vtcm), arch, soc, vtcm, fp16,
                       chips="custom", note="custom target")
     raise Failure("unknown target %r; run `targets` for the list, or use custom:arch=..,soc=..,vtcm=.." % spec)

@@ -152,24 +152,32 @@ object OldChip {
 
     /**
      * Phones whose HTP has no FP16 (QAIRT: "The SocModel doesn't support FP16"): SM8735 (8s Gen 4,
-     * SoC model 85) and SM8635 (8s Gen 3, 68). Measured offline with QAIRT 2.50's x86 compiler,
-     * 2026-12-01; their own SD1.5 exports use the integer VAE.
+     * SoC model 85), SM8635 (8s Gen 3, 68), SM7635 (7s Gen 3, 73), SM7675 (7+ Gen 3, 70) and
+     * SM7750 (7 Gen 4, 86). Measured offline with QAIRT 2.50's x86 compiler: the first two on
+     * 2026-12-01, the 7-series on 2026-12-24 with the app's FP16 SD1.5 VAE, which the same run
+     * compiled for SM8550. That is the compiler's chip table: no 7-series phone has been tried.
+     * Their own SD1.5 exports use the integer VAE; SDXL is refused ([phoneTakesSdxl]).
      */
-    private val NO_FP16_SOCS = setOf("SM8735", "SM8635")
+    private val NO_FP16_SOCS = setOf("SM8735", "SM8635", "SM7635", "SM7675", "SM7750")
 
     /** Whether the HTP of the phone with this `Build.SOC_MODEL` executes FP16. */
-    fun hasFp16(socModel: String): Boolean = socModel !in NO_FP16_SOCS
+    fun hasFp16(socModel: String): Boolean = socModel.trim().uppercase() !in NO_FP16_SOCS
 
     /**
      * Whether an SDXL conversion for this phone itself (no [Target]) can run on the phone with this
      * `Build.SOC_MODEL`. Its VAE ([SdxlVae]) is an FP16 graph compiled on the phone, and QAIRT
      * rejects it on a HTP without FP16 at graph compose ("QNN_DATATYPE_FLOAT_32_converted_input_
      * QNN_DATATYPE_FLOAT_16 ... MODEL_GRAPH_OP_VALIDATION_ERROR", an SM8735 in 1.0.13), after the
-     * checkpoint copy, the CLIPs and the 335 MB VAE download. An imported SDXL VAE zip
-     * ([vaeImported], Utility tab) is used as it is and skips that compile, so it is spared.
-     * Unknown SoCs stay allowed, as in [unsupportedChip]. The 8 Gen 1 refusal is a separate check.
+     * checkpoint copy, the CLIPs and the 335 MB VAE download.
+     *
+     * ⚠ An SDXL VAE zip imported in the Utility tab does not lift this (it did in the first version,
+     * 2026-12-24): an FP16 VAE context cannot run on such a chip, and the plain SDXL UNet is refused
+     * there too, for its float32 inputs and outputs. Only SDXL Swap with an integer VAE could work,
+     * and the import keeps two files without reading their tensor types, so the app cannot tell an
+     * integer VAE from an FP16 one. Unknown SoCs stay allowed, as in [unsupportedChip]. The 8 Gen 1
+     * refusal is a separate check.
      */
-    fun phoneTakesSdxl(socModel: String, vaeImported: Boolean): Boolean = hasFp16(socModel) || vaeImported
+    fun phoneTakesSdxl(socModel: String): Boolean = hasFp16(socModel)
 
     /**
      * Whether an SD1.5 export uses the integer VAE templates (`components_sd15/vae_encoder_int`,
@@ -264,6 +272,11 @@ object OldChip {
      * much, by `Build.SOC_MODEL`; null keeps the config as it is. SM8635 (8s Gen 3): 4 MB, see
      * [Target]. It refuses an 8 MB context ("vtcm size 8388608 unsupported", err 0x138d, field
      * log). SM8735 (8s Gen 4) has 8 MB (Nightmare's DeviceProbe, measured with --device_info).
+     *
+     * ⚠ The VTCM of SM7635, SM7675 and SM7750 is unknown, so they are not listed and keep the
+     * templates' 8 MB, the default for every chip. If one has less, its compile or its context is
+     * refused as on the SM8635: add its size here once a phone has reported it. Their HTP arch is
+     * not in [archOf] either, so they are offered no older-chip targets.
      */
     private val OWN_VTCM_MB = mapOf("SM8635" to 4)
 

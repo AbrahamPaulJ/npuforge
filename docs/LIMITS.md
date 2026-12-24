@@ -62,7 +62,7 @@ matching stamp, such as those downloaded contexts, is rebuilt; a VAE zip
 imported in the Utility tab is used as is. Both VAE graphs are included, even
 for a text-to-image workload that uses only the decoder; the phone-built
 encoder has not yet been exercised by an img2img or inpaint render. Phones
-without fp16 (SM8735, SM8635) cannot compile the FP16 SDXL VAE: QAIRT rejects
+without fp16 (SM8735, SM8635, SM7635, SM7675, SM7750) cannot compile the FP16 SDXL VAE: QAIRT rejects
 its float32 to float16 `Convert` node at graph compose
 (`MODEL_GRAPH_OP_VALIDATION_ERROR`, reported on an 8s Gen 4 with 1.0.13; the
 x86 compiler gives the same error for a small FP16 graph when only the SoC
@@ -71,12 +71,13 @@ not the cause: the graph is rejected at compose, before its heap matters. Up
 to 1.0.13 the app reached that error only after copying the checkpoint,
 writing the CLIPs and downloading the VAE source. The next release refuses
 SDXL on these phones on the convert screen and in the service, before any
-download or build (`OldChip.phoneTakesSdxl`, 2026-12-24), unless an SDXL VAE
-zip has been imported in the Utility tab.
-An SDXL UNet compiled on an SM8735 has run there (Nightmare #160), so the VAE
-is the only known block; no fp16-free SDXL VAE exists yet, and Nightmare's
-SDXL VAE path reads float32 I/O only, so an integer (uint16 I/O) one would
-also need a Nightmare change.
+download or build (`OldChip.phoneTakesSdxl`, 2026-12-24). An SDXL VAE zip
+imported in the Utility tab does not lift the refusal: an fp16 VAE cannot run
+there, and the app does not read whether an imported one is integer.
+An SDXL **Swap** UNet compiled on an SM8735 has run there (Nightmare #160),
+but a **plain** SDXL UNet is refused for SoC 85 like the VAE, for its float32
+inputs and outputs (x86 compiler, 2026-12-24). Nightmare's SDXL VAE path reads
+float32 I/O only, so an integer (uint16 I/O) VAE also needs a Nightmare change.
 
 **Grey dots in SDXL renders come from Mr.J's decoder, not from the phone-built
 one** (phone, S25 Ultra, Nightmare Mobile 1.6.359, 2026-12-01). Six portraits
@@ -540,6 +541,16 @@ of adapter effect and broader adapter coverage remain outstanding.
   ("vtcm size 8388608 unsupported", err 0x138d, field log). The SM8735 has
   8 MB (Nightmare Mobile's DeviceProbe, measured with `--device_info`) and
   keeps the configs as they are. Not yet compiled or run at 4 MB on any phone.
+- **SM7635 (7s Gen 3), SM7675 (7+ Gen 3) and SM7750 (7 Gen 4) are treated as
+  chips without fp16.** Measured (QAIRT 2.50's x86 compiler, 2026-12-24): it
+  refuses the app's fp16 SD1.5 VAE for their SoC models 73, 70 and 86 with "The
+  SocModel doesn't support FP16", exactly as for the SM8735 (85), and compiles
+  the same file for the SM8550. So their own SD1.5 conversions take the integer
+  VAE and SDXL is refused up front (`OldChip.hasFp16`). Not measured: anything
+  on a phone, and an integer VAE or UNet compile for these SoC models. **Their
+  VTCM size is unknown**, so the templates' 8 MB is kept (`OldChip.ownVtcmMb`);
+  a chip with less would refuse it as the SM8635 does. They are offered no
+  *Build for* targets.
 - Active conversion inputs, backing files and outputs live under the app's
   `noBackupFilesDir/conversion-work`, outside Android's reclaimable cache.
   The service removes them explicitly after conversion.
@@ -613,7 +624,7 @@ Limits:
 - **8s Gen 3 (SM8635) takes SD1.5 through an integer VAE.** The x86 compiler
   rejects the FP16 VAE graphs for SoC 68 (error 0xc26, the same failure as
   SM8735 below), so exports for the "v73, 4 MB" and "v73, 2 MB" targets, and
-  SD1.5 exports converted on an SM8735 or SM8635 itself, use the
+  SD1.5 exports converted on a phone without fp16 itself, use the
   integer VAE templates (`components_sd15/vae_{encoder,decoder}_int`: int8
   weights, uint16 activations and uint16 graph I/O with fixed scale/offset;
   `OldChip.integerVae`). Host measurements (2026-12-01,

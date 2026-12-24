@@ -62,8 +62,8 @@ and standard deviation `[1,4,128,128]`. Decoder input is planar float32
   fine-tuned VAE) decodes with fp16-fix weights instead. The stock SDXL VAE
   through the same FP16 template fails globally on the simulator (15 to 20 dB,
   outputs from -18.6 to 10.1).
-- Phones without FP16 (SM8735, SM8635) cannot compile this VAE; SDXL stops
-  there with a message. There is no integer SDXL VAE.
+- Phones without FP16 (SM8735, SM8635, SM7635, SM7675, SM7750) cannot compile
+  this VAE; SDXL stops there with a message, whether or not a VAE zip was imported. There is no integer SDXL VAE.
 - The existing fixed UNet activation ranges and QNN device target are unchanged.
   Using a checkpoint's components does not prove every SDXL derivative works.
 - Kohya text-encoder LoRA is merged into both CLIPs before they are written:

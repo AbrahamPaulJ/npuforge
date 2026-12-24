@@ -52,7 +52,9 @@ separately on a workstation.
   instead of stopping at the VAE encoder. An integer-VAE export rendered on an
   8 Elite phone at 48.7 to 49.6 dB against the fp16 VAE (no visible difference
   at 1x), but **neither chip has run a conversion or a render yet**. SDXL stays
-  unavailable on them.
+  unavailable on them. The 7s Gen 3, 7+ Gen 3 and 7 Gen 4 (SM7635, SM7675,
+  SM7750) are now handled the same way, because Qualcomm's compiler reports no
+  fp16 for them either; no such phone has been tried.
 - **SD1.5 extra sizes and long prompts.** A plain SD1.5 conversion can add
   512x768 and 768x512, each one more UNet compile (about twice the main
   compile's time and up to about 40% more memory). Nightmare Mobile lists and
@@ -347,8 +349,12 @@ See [build instructions](docs/BUILD.md), [test coverage](docs/TESTING.md), and
   SDXL VAE built on the phone needs. Up to 1.0.13 the app found this out only
   at the VAE compile (`MODEL_GRAPH_OP_VALIDATION_ERROR` on a `Convert` node),
   after copying the checkpoint and downloading the VAE source; the next
-  release refuses SDXL on these phones before any download or build, unless
-  an SDXL VAE zip has been imported in the Utility tab.
+  release refuses SDXL on these phones before any download or build.
+- **7s Gen 3, 7+ Gen 3 and 7 Gen 4 (SM7635, SM7675, SM7750) are untested.**
+  Qualcomm's compiler (QAIRT 2.50) refuses fp16 for all three, so SD1.5 takes
+  the integer VAE and SDXL is refused, as on the 8s Gen 4. Their NPU memory
+  size is not known: conversions ask for the usual 8 MB, and a chip with less
+  would refuse that.
 - **SDXL conversion on the phone is slow and writes heavily to flash**: about
   40 minutes and 0.3 TB on a Galaxy S25 Ultra
   ([above](#sdxl-on-the-phone-writes-about-03-tb-to-flash)).

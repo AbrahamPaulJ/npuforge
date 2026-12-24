@@ -42,7 +42,11 @@ multi-target run converts the weights once and repeats only the compile.
 
 `custom:arch=<n>,soc=<n>[,vtcm=<MB>][,fp16=0|1]` compiles for anything else
 QAIRT 2.50 accepts, alone or in a list (`--target custom:arch=73,soc=68,vtcm=4,v79`:
-a comma followed by `key=` stays inside the custom spec). SoC models and VTCM
+a comma followed by `key=` stays inside the custom spec). Without `fp16=`, it is
+off for the SoC models QAIRT refuses fp16 for: 68, 85, 73 (7s Gen 3, SM7635),
+70 (7+ Gen 3, SM7675) and 86 (7 Gen 4, SM7750). The last three have no target
+of their own because their VTCM is unknown: give `vtcm=` yourself, or the build
+asks for 8 MB, which a chip with less refuses. SoC models and VTCM
 come from `OldChip.kt` and the integer-VAE work; QAIRT's generator validates
 them. The 8s Gen 3 has 4 MB of VTCM: a tester's SM8635 reported 4 MB from its
 own HTP session (2026-12-22). The 2 MB that `v73_2mb` was first given for this
