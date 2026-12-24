@@ -2,6 +2,9 @@ name: Host regression tests
 
 on:
   push:
+    # app-tests.yml runs the same suite on ci/ branches. Tags are named because a branch filter alone drops them.
+    branches-ignore: ["ci/**"]
+    tags: ["**"]
   pull_request:
   workflow_dispatch:
 

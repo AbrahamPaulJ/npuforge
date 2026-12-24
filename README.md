@@ -26,6 +26,33 @@ an older chip uses the older-chip tools (56 MB). Each can also be imported from 
 file. Template preparation and building the APK are developer tasks performed
 separately on a workstation.
 
+## New in 1.0.14
+
+Tested on a PC and by unit tests; what a phone has not run yet is said in each line.
+
+- **64-bit (F64) checkpoints convert.** Up to 1.0.13 a file with 64-bit weights
+  in the tensors a conversion needs was refused. They are now read as 32-bit
+  floats, in the app and the PC kit. Not yet run on a phone.
+- **8s Gen 3 (SM8635): SD1.5 builds that fit its NPU memory.** The chip has
+  4 MB, and its own conversions asked for 8 MB, which it refuses. They now ask
+  for 4 MB, and *Build for* on a newer phone offers "v73, 4 MB". The 4 MB build
+  compiles on a PC; no 8s Gen 3 has loaded one yet.
+- **A conversion that cannot work stops before it starts.** SDXL is refused at
+  once on chips whose NPU has no fp16 (8s Gen 4, 8s Gen 3, and by Qualcomm's
+  compiler table 7s Gen 3, 7+ Gen 3 and 7 Gen 4), and a 9-channel SDXL
+  inpainting checkpoint is refused with advice on what to convert instead.
+- **7s Gen 3, 7+ Gen 3 and 7 Gen 4 (SM7635, SM7675, SM7750)** take the integer
+  SD1.5 VAE, since Qualcomm's compiler refuses fp16 for them. No such phone has
+  been tried.
+- **LoRAs that also train the first layer** (`conv_in`) can be baked into an
+  inpainting checkpoint; up to 1.0.13 the conversion stopped. Host-tested only.
+- **231-token prompts** are described as they are: Nightmare Mobile 1.6.364 or
+  newer uses them on 512x512 renders.
+- **PC kit** (from this source; the hosted kit is older): targets `v73_4mb` and,
+  untested on any phone, `v85` (8 Elite Gen 6); `custom:` targets work in the
+  `--target` list; SDXL without fp16 as an experiment
+  ([docs/PC.md](docs/PC.md)). The app now suggests the kit for SDXL.
+
 ## New in 1.0.13
 
 - **The SDXL VAE is built on the phone.** SDXL conversions download the
@@ -42,7 +69,7 @@ separately on a workstation.
   [the warning below](#sdxl-on-the-phone-writes-about-03-tb-to-flash); the PC
   kit avoids it.
 - **Build for older chips (SD1.5).** A phone newer than the target can build an
-  export for v75 (8 Gen 3), v73 (8 Gen 2), "v73, 4 MB" (8s Gen 3) or v69
+  export for v75 (8 Gen 3), v73 (8 Gen 2), "v73, 2 MB" (8s Gen 3) or v69
   (8 Gen 1) with *Build for* on the Convert tab, using QAIRT's x86 compiler
   under emulation (56 MB tools download). On a Galaxy S25 Ultra a v73 build
   took 204 s and rendered bit-identically to the phone's own export; no real
@@ -51,10 +78,9 @@ separately on a workstation.
   NPUs have no fp16, so their SD1.5 conversions now compile an integer VAE
   instead of stopping at the VAE encoder. An integer-VAE export rendered on an
   8 Elite phone at 48.7 to 49.6 dB against the fp16 VAE (no visible difference
-  at 1x), but **neither chip has run a conversion or a render yet**. SDXL stays
-  unavailable on them. The 7s Gen 3, 7+ Gen 3 and 7 Gen 4 (SM7635, SM7675,
-  SM7750) are now handled the same way, because Qualcomm's compiler reports no
-  fp16 for them either; no such phone has been tried.
+  at 1x). An 8s Gen 4 has converted with it, but no correct render on either
+  chip is reported yet ([Known issues](#known-issues)). SDXL stays unavailable
+  on them.
 - **SD1.5 extra sizes and long prompts.** A plain SD1.5 conversion can add
   512x768 and 768x512, each one more UNet compile (about twice the main
   compile's time and up to about 40% more memory). Nightmare Mobile lists and
@@ -351,8 +377,8 @@ See [build instructions](docs/BUILD.md), [test coverage](docs/TESTING.md), and
   SDXL is not available on these chips: their NPU has no fp16, which the
   SDXL VAE built on the phone needs. Up to 1.0.13 the app found this out only
   at the VAE compile (`MODEL_GRAPH_OP_VALIDATION_ERROR` on a `Convert` node),
-  after copying the checkpoint and downloading the VAE source; the next
-  release refuses SDXL on these phones before any download or build.
+  after copying the checkpoint and downloading the VAE source; 1.0.14
+  refuses SDXL on these phones before any download or build.
 - **7s Gen 3, 7+ Gen 3 and 7 Gen 4 (SM7635, SM7675, SM7750) are untested.**
   Qualcomm's compiler (QAIRT 2.50) refuses fp16 for all three, so SD1.5 takes
   the integer VAE and SDXL is refused, as on the 8s Gen 4. Their NPU memory

@@ -4,7 +4,7 @@ The pipeline converts checkpoint-owned UNet, CLIP and (for SD1.5) VAE weights
 for SD1.5 and SDXL on the phone, builds the SDXL VAE on the phone from
 fp16-fix, and can build SD1.5 exports for older chips. Measured results are in
 [docs/LIMITS.md](docs/LIMITS.md); the current state and next step are in
-[HANDOFF.md](HANDOFF.md). Last revised 1 December 2026.
+[HANDOFF.md](HANDOFF.md). Last revised 24 December 2026.
 
 ## Current priorities (1 December 2026)
 
@@ -23,6 +23,13 @@ fp16-fix, and can build SD1.5 exports for older chips. Measured results are in
    1.6.362's sampler on the timesteps DMD2 was distilled on (999/749/499/249;
    LCM gives 999/759/499/259 at 4 steps). Older Nightmare drops the unknown
    `default_scheduler`, so 1.0.13 must not ship before 1.6.362 (published 2026-12-02; 1.6.360 and 1.6.361 were never published).
+
+4. **Prepared, not published: npuforge 1.0.14** (2026-12-24, branch `nf-next`):
+   F64 checkpoints, 4 MB builds for the 8s Gen 3, SDXL refused up front without
+   fp16, 9-channel SDXL refused, `conv_in` LoRAs on inpaint checkpoints. Waits
+   for one S25 conversion and render. An integer SDXL VAE export needs a
+   Nightmare Mobile that reads the VAE's tensor type; none is published, so no
+   such export may be handed out before.
 
 ### 2. Finish the SDXL compile with part of the heap in RAM (all files: 0.3 TB per conversion)
 
@@ -137,7 +144,7 @@ checkpoints, Anima LoRA keys.
 - *Convert* once did nothing with a v75 target selected (observed once, not
   reproduced; cause not found). The likeliest reading is a disabled button:
   after the Activity is recreated the form and its target come back, but the
-  checkpoint report does not until the inspect ends. The next build logs it
+  checkpoint report does not until the inspect ends. 1.0.14 logs it
   (logcat tags `ConvertScreen` and `ConvertService`): why the button is
   disabled, which branch a tap takes, the service start, a start with no
   checkpoint and a cancellation's cause. Read those lines if it happens again.

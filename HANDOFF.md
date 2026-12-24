@@ -5,6 +5,18 @@ Android. Public overview: [README.md](README.md). Documentation index:
 [CLAUDE.md](CLAUDE.md). Measured limits: [docs/LIMITS.md](docs/LIMITS.md).
 Priorities: [ROADMAP.md](ROADMAP.md). Session history: `notes/`.
 
+## State, 24 December 2026
+
+**1.0.14 (versionCode 15) is prepared on branch `nf-next`, not published.** It
+merges `nf-fixes-1`, `nf-sdxl-nofp16` and `nf-fixes-2`: what is new is in
+[README.md](README.md#new-in-1014). The host tests, the app's compile, unit
+tests, arm64 native tools and release lint run on GitHub
+([docs/TESTING.md](docs/TESTING.md#android-on-ci)); no APK of it has been built
+and no phone has run it. Next: build it on the PC, one conversion and render on
+the S25, then the owner's yes. The SD1.5 template is unchanged: the per-channel
+one (`tools/tpl_retype.py`) needs a phone render first. The PC kit on Hugging
+Face is kit 1 and has none of the kit changes.
+
 ## State, 2 December 2026
 
 **v1.0.13 is the latest published release** (2026-12-02, versionCode 14, APK
@@ -57,7 +69,7 @@ Nightmare Mobile 1.6.364 renders npuforge's 231-token SD1.5 patch at 512x512
 (docs/LIMITS.md §SD1.5 extra sizes), and it feeds the Swap graph's run-time
 LoRA inputs exactly as packed (750 of 750 targets, 10.7 dB from no LoRA;
 notes/2026-12-01-speed-loras.md §9g). README, LIMITS and the app's
-`extra_sizes_note` say so; the string ships with the next app release.
+`extra_sizes_note` say so; the string ships with 1.0.14.
 
 MOSS-Image on QNN was studied on a host and stopped (no port; 8.5 GB for 42
 int8 blocks at 1024, 61 min to compile one block): notes/2026-12-01-moss-qnn-blocks.md.
@@ -74,7 +86,7 @@ guard, or gone at about 460 s, most likely with an adbd restart;
 phone: one in-app SDXL conversion with a normal build (read the "Storage I/O"
 lines, keep its `unet.bin`), then the same one with the test build
 `assemblePreview -PheapRamTest=true` (never shared), and count the differing
-bytes. Steps: ROADMAP §2. The test switch (2026-12-24) is not compiled or run yet.
+bytes. Steps: ROADMAP §2. The test switch (2026-12-24) has not been built into an APK or run yet.
 Released in the order in [ROADMAP.md](ROADMAP.md) §1: Nightmare
 1.6.362 (published 2026-12-02, carries the few-step sampler fix), then npuforge 1.0.13 (published 2026-12-02).
 
@@ -127,7 +139,7 @@ Signing properties live outside the repository in
 `<.secrets>\npuforge-keystore\`; never print them or copy them in.
 
 ```powershell
-.\gradlew.bat :app:testDebugUnitTest          # 75 tests, 1 skip (Windows has no exec bit)
+.\gradlew.bat :app:testDebugUnitTest          # 90 tests, 1 skip on Windows (no exec bit)
 .\gradlew.bat :app:assemblePreview            # share test builds as this, never the debug APK
 $env:NPUFORGE_SIGNING_PROPERTIES = '<.secrets>\npuforge-keystore\signing.properties'
 .\gradlew.bat :app:assembleRelease :app:lintRelease --no-daemon
@@ -144,6 +156,7 @@ lists what a working APK needs. PC kit: `pc/build_kit.sh`, checks in
 
 | Area | Entry point |
 |---|---|
+| CI: host tests, app compile, unit tests, lint | `.github/workflows/app-tests.yml`, `.github/ci/` |
 | Conversion lifecycle, SDXL VAE step, targets | `ConvertService.kt` |
 | Stages, compile, storage gates, variants, ZIP / folder assembly, manifest | `Converter.kt` (`stageCompile`, `heapStorageNeed`, `stageExtraSizes`, `stageLongPromptPatch`, `assemble`, `manifestJson`) |
 | SDXL VAE built on the phone | `SdxlVae.kt` |

@@ -123,7 +123,8 @@ vae_encoder_int/            (components_sd15 only: integer VAE for chips without
 vae_decoder_int/             same six files; notes/2026-12-01-integer-vae.md)
 ```
 
-The families use different graphs and resolutions. Authoring instructions are
+The four (SD1.5) and two (SDXL) `htp_config.json` files are tracked; the rest is
+not. The families use different graphs and resolutions. Authoring instructions are
 in [CLIP components](CLIP-COMPONENTS.md), [VAE templates](VAE-TEMPLATES.md),
 [SD1.5 components](SD15-COMPONENTS.md) and [SDXL components](SDXL-COMPONENTS.md).
 Authoring requires additional host tools and source model assets; it is a

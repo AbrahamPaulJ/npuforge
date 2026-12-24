@@ -69,7 +69,7 @@ x86 compiler gives the same error for a small FP16 graph when only the SoC
 model changes from 43 to 85, `notes/2026-12-01-fp16-free-vae.md`). Memory is
 not the cause: the graph is rejected at compose, before its heap matters. Up
 to 1.0.13 the app reached that error only after copying the checkpoint,
-writing the CLIPs and downloading the VAE source. The next release refuses
+writing the CLIPs and downloading the VAE source. 1.0.14 refuses
 SDXL on these phones on the convert screen and in the service, before any
 download or build (`OldChip.phoneTakesSdxl`, 2026-12-24). An SDXL VAE zip
 imported in the Utility tab does not lift the refusal: an fp16 VAE cannot run

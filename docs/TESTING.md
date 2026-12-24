@@ -61,8 +61,44 @@ With the toolchain described in [Build](BUILD.md):
 
 Build and lint establish compilation and static Android checks. They do not
 run Qualcomm HTP compilation or verify that all external runtime/model assets
-are present. Public CI intentionally runs only the host suite; it has no SDK
-binaries, checkpoint downloads, signing keys or phone access.
+are present.
+
+### Android on CI
+
+`.github/workflows/app-tests.yml` checks a branch on GitHub's runners:
+
+```sh
+git push origin <branch>:refs/heads/ci/<name>      # every push to ci/** runs it
+gh run list --branch ci/<name>                     # the run id
+gh run view <id> --log-failed                      # what failed
+```
+
+Starting it by hand (`gh workflow run app-tests.yml --ref <branch>`) works once
+the file is on `main`. Delete the `ci/` branch when done.
+
+| Job | What |
+|---|---|
+| host tests (Python and native, Linux) | The host suite above; every skipped test by name and reason in the run's summary |
+| Android compile, unit tests and lint | `testDebugUnitTest`, the five native tools for arm64 with the pinned NDK, then the release variant's compile and `lintRelease` |
+
+No Qualcomm library, template, checkpoint or signing key is needed: compile, unit
+tests and lint never open them. No APK is assembled, since one without those
+files converts nothing. ⚠ So CI does not cover packaging, signing, a real
+conversion or a render.
+
+Measured 2026-12-24: 155 host tests (7 skipped) in under a minute, 90 app tests
+(none skipped), the whole Android job in 3 min 13 s without a cache; lint 0
+errors. The seven skips, to run on the PC when touching what they cover:
+
+- the four of `test_te_lora_diffusers.TeLoraDiffusersTest`: torch, transformers,
+  diffusers, PEFT and accelerate are not installed on CI;
+- `test_tpl_retype.RetypeTest.test_asset_recipe_bin_is_the_tracked_one`,
+  `test_zstdpatch.VariantPatchGuardTest.test_every_variant_patch_applies_to_the_lib_beside_it`
+  (also needs python-zstandard) and
+  `test_zstdpatch.ZstdpatchTest.test_shipped_variant_patches_rebuild_the_measured_libs`:
+  the generated SD1.5 template assets are not in the repository.
+
+Only a run started by hand on `main` writes a cache (Gradle's); all others read it.
 
 ## Text-encoder LoRA against diffusers
 
