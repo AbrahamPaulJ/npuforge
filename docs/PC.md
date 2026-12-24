@@ -55,7 +55,7 @@ v68 implementation), so it takes the integer VAE too.
 
 | Option | App equivalent |
 |---|---|
-| `--kind plain` (default) | Text-to-image (SD1.5) or the SDXL model |
+| `--kind plain` (default) | Text-to-image (SD1.5) or the SDXL model. An SDXL checkpoint whose `conv_in` is not 4 channels wide (a 9-channel SDXL inpainting UNet) is refused for every `--kind`, as in the app ([LIMITS.md](LIMITS.md#sdxl-inpainting-checkpoints-are-refused)) |
 | `--kind inpaint` | SD1.5 *Inpainting*: a 9-channel checkpoint as is, or a plain one plus the inpainting difference (1.7 GB download, cached; `--inpaint-diff-file` for a local copy) |
 | `--kind swap --features lora,cn,ip[,inp]` | Swap model; features not listed are dropped as in the app (`QNN_TPL_DROP`). Required here, because keeping `inp` downloads a 1.7 GB (SD1.5) or 5.1 GB (SDXL) difference; `none` keeps the bare model. SDXL `inp`, `conv`, `freeu`, `pag` and `couple` need `--experimental`, as in the app |
 | `--lora FILE[:STRENGTH]` | UNet and text-encoder LoRA merge (repeatable; not for Swap) |

@@ -142,6 +142,24 @@ Converting an ordinary 4-channel checkpoint into an inpainting model
 (add-difference) was measured but is not implemented. LoRA modules on
 `conv_in` do not fit the 9-channel weight and stop the conversion.
 
+### SDXL inpainting checkpoints are refused
+
+Every SDXL template, plain and Swap, maps a 4-channel `conv_in`; there is no
+9-channel SDXL template. An SDXL checkpoint whose `conv_in` is wider (a
+9-channel inpainting UNet, or any other width) is refused when the file is
+inspected, in the app (`CheckpointInfo.convInRefusal`, so Convert stays
+disabled) and in the PC kit (`plan()`), with the same message: convert the
+regular version of the model and inpaint with it in the generating app.
+Before this check (reported by a tester, TG-040) such a file passed
+inspection as SDXL and an SDXL Swap conversion stopped in tplconv on
+`unet_conv_in_a_weight: source size or permutation rank mismatch`; with the
+PC kit's `--kind swap --features inp --experimental` the 9-wide inpaint
+difference would have been added on top of the UNet's own inpaint weights,
+with matching shapes and no error. Host-tested only (unit tests); no phone has
+inspected such a file with this build. Mapping a native 9-channel UNet into
+SDXL Swap's `inp` branch (channels 0-3 to the sample conv, 4-8 to the inpaint
+conv, no difference added) is an open option, not built.
+
 ### SD1.5 extra sizes and 231-token prompts
 
 **Status: compiled and measured on a phone; the two sizes render in Nightmare

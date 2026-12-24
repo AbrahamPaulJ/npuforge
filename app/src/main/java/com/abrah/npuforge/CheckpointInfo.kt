@@ -121,6 +121,21 @@ object CheckpointInfo {
         val convertible: Boolean get() = fatal == null && missing.isEmpty()
     }
 
+    /**
+     * Why an SDXL UNet cannot convert because of its conv_in width, or null when it can.
+     * Every SDXL template (plain and Swap) maps a 4-channel conv_in; a 9-channel inpainting
+     * UNet otherwise reached tplconv and stopped on "unet_conv_in_a_weight: source size or
+     * permutation rank mismatch" (TG-040). [convInChannels] is -1 when the shape is unknown,
+     * which the template's own checks then report. pc/npuforge_pc.py plan() uses the same text.
+     */
+    internal fun convInRefusal(isSdxl: Boolean, convInChannels: Long): String? =
+        if (!isSdxl || convInChannels == 4L || convInChannels < 0) null
+        else if (convInChannels == 9L) "This is a 9-channel SDXL inpainting checkpoint. npuforge converts " +
+            "SDXL checkpoints with a 4-channel UNet input only: convert the regular (non-inpainting) " +
+            "version of this model, and inpaint with it in the generating app."
+        else "This SDXL UNet takes $convInChannels input channels; npuforge converts SDXL checkpoints " +
+            "with a 4-channel UNet input only."
+
     /** Reads the header only: an 8-byte length then that many bytes of JSON. */
     private fun readHeader(input: InputStream): JSONObject {
         val d = DataInputStream(input.buffered(1 shl 16))
@@ -287,10 +302,11 @@ object CheckpointInfo {
                 "This UNet does not match the SD1.5 or SDXL template."
             unetN == 0 ->
                 "No UNet found (no model.diffusion_model.* tensors)."
-            else -> invalid
+            else -> convInRefusal(model.isSdxl, convInChannels) ?: invalid
         }
 
         val arch = when {
+            model == Model.SDXL && convInChannels == 9L -> "SDXL inpainting"
             model == Model.SDXL -> "SDXL"
             fatal != null -> "unrecognised"
             model == Model.SD15_INPAINT -> if (missing.isEmpty()) "SD 1.5 inpainting" else "SD 1.5 inpainting variant"
