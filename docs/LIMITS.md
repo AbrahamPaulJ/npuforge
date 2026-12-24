@@ -59,7 +59,10 @@ The whole VAE build in the app, download included, took 21.4 min. Up to
 load on v73 phones: the UNet ran and the decode failed with `Request feature
 arch with value 75 unsupported` (Nightmare #160, SM8735). A cache without a
 matching stamp, such as those downloaded contexts, is rebuilt; a VAE zip
-imported in the Utility tab is used as is. Both VAE graphs are included, even
+imported in the Utility tab is used as is. The import replaces the cached pair
+only when the zip holds both files whole (`SdxlVae.importZip`): before
+2026-12-24 a zip with one of the two, or one cut off by a failed download,
+overwrote the cached files and left them marked ready. Both VAE graphs are included, even
 for a text-to-image workload that uses only the decoder; the phone-built
 encoder has not yet been exercised by an img2img or inpaint render. Phones
 without fp16 (SM8735, SM8635, SM7635, SM7675, SM7750) cannot compile the FP16 SDXL VAE: QAIRT rejects

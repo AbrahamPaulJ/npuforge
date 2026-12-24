@@ -109,7 +109,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
@@ -1541,27 +1540,13 @@ fun UtilityScreen() {
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             try {
-                val vaeDir = File(context.filesDir, "vae_sdxl").apply { mkdirs() }
-                val imported = mutableSetOf<String>()
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    ZipInputStream(input.buffered()).use { zip ->
-                        var entry = zip.nextEntry
-                        while (entry != null) {
-                            if (entry.name == "vae_encoder.bin" || entry.name == "vae_decoder.bin") {
-                                val out = File(vaeDir, entry.name)
-                                out.outputStream().use { zip.copyTo(it) }
-                                imported += entry.name
-                            }
-                            entry = zip.nextEntry
-                        }
-                    }
-                }
-                // The user's own contexts: used as they are, not rebuilt.
-                if (imported.size == 2) SdxlVae.markImported(context)
+                // The user's own contexts: used as they are, not rebuilt. The cached pair is
+                // replaced only by a zip that holds both files whole (SdxlVae.importZip).
+                val imported = context.contentResolver.openInputStream(uri)?.use {
+                    SdxlVae.importZip(SdxlVae.dir(context), it)
+                } ?: false
                 // The picker accepts any file type, so a zip without the VAE is not a success.
-                Toast.makeText(
-                    context, if (imported.size == 2) vaeImportedStr else importFailedStr, Toast.LENGTH_SHORT,
-                ).show()
+                Toast.makeText(context, if (imported) vaeImportedStr else importFailedStr, Toast.LENGTH_SHORT).show()
             } catch (_: Exception) {
                 Toast.makeText(context, importFailedStr, Toast.LENGTH_SHORT).show()
             }
