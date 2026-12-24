@@ -31,11 +31,15 @@ A match needs the cosine and the gain inside their limits on every output. A CLI
 does not train (no PEFT layer in the reference) must stay unchanged in the native output.
 If the reference places no layer at all, or its effect is too small to judge, the run is
 inconclusive whatever --expect says: a negative control cannot pass on an empty reference.
+The same holds when the two sides differ too much without any LoRA (a wrong --clip-skip,
+config or recipe). diffusers applies per-module alphas to the MLP layers only, so an adapter
+whose text-encoder alphas differ (a resized one, for example) is refused as a reference.
 The default limits are starting values, not measurements: set them from the first
 run's positive and negative controls and record both in docs/LIMITS.md.
 
 Requires torch, transformers, diffusers, peft, tokenizers, safetensors, accelerate and
-MNN (a Linux host; not a CI test). tests/test_te_lora_check.py covers the numpy helpers.
+MNN (a Linux host; not a CI test). tests/test_te_lora_check.py covers the numpy helpers,
+tests/test_te_lora_diffusers.py the reference side on tiny synthetic CLIPs.
 Exit status: 0 when the verdict is the expected one, 1 when it is not, 2 for an inconclusive
 run or a setup error.
 """
@@ -44,6 +48,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import traceback
 
 import numpy as np
 
@@ -56,7 +61,8 @@ PROMPTS = (
     "a futuristic city street at night, neon signs, rain, reflections",
     "",
 )
-LIMITS = {"min_effect": 1e-4, "min_cosine": 0.95, "min_gain": 0.9, "max_gain": 1.1}
+LIMITS = {"min_effect": 1e-4, "min_cosine": 0.95, "min_gain": 0.9, "max_gain": 1.1,
+          "max_base_error": 0.1}  # the last one is the limit of tools/export_clip_components.py
 
 
 # ---------------------------------------------------------------- numpy helpers ----
@@ -150,7 +156,10 @@ def verdict(outputs, limits=LIMITS):
         return "inconclusive", ["the reference placed no LoRA layer in any CLIP"]
     unusable, failures = [], []
     for name, (layers, effect) in outputs.items():
-        if not layers:  # this CLIP is not trained by the LoRA: the native one must not move
+        if effect["base_relative_rmse"] > limits["max_base_error"]:
+            unusable.append(f"{name}: the two sides differ by {effect['base_relative_rmse']:.3g} without any LoRA "
+                            f"(limit {limits['max_base_error']:.3g}); check --clip-skip, --config and the recipe")
+        elif not layers:  # this CLIP is not trained by the LoRA: the native one must not move
             if not effect["finite"] or not effect["native_effect"] < limits["min_effect"]:
                 failures.append(f"{name}: native effect {effect['native_effect']:.3g}, but the reference "
                                 "placed no LoRA layer in this CLIP")
@@ -164,22 +173,40 @@ def verdict(outputs, limits=LIMITS):
     return ("mismatch" if failures else "match"), failures
 
 
+def alpha_problem(ranks, alphas):
+    """Why diffusers would scale this CLIP's modules wrongly, or None. `ranks` has one entry per
+    module, `alphas` one per module that stores an alpha. diffusers matches per-module alphas to
+    the MLP layers only (attention layers get the most common one), and one missing alpha gets
+    the others' value, so the reference is right only for one alpha everywhere, or for none
+    with a single rank."""
+    if alphas and (len(alphas) != len(ranks) or len(set(alphas)) > 1):
+        return (f"{len(alphas)} of {len(ranks)} modules store an alpha, with values "
+                f"{sorted(set(alphas))[:4]}: diffusers does not scale such an adapter per module")
+    if not alphas and len(set(ranks)) > 1:
+        return f"no alpha and ranks {sorted(set(ranks))[:4]}: older diffusers scales these by one rank"
+    return None
+
+
 # ------------------------------------------------------- reference (diffusers) ----
 
 def load_clip(checkpoint, config_dir, family, encoder):
-    """The checkpoint's CLIP in float32, loaded as tools/export_clip_components.py does."""
+    """The checkpoint's CLIP in float32, loaded as tools/export_clip_components.py does.
+
+    CLIP-L is loaded into CLIPTextModelWithProjection too, with an unused zero projection:
+    transformers 5.6 removed the `text_model` level from CLIPTextModel, but the checkpoint keys
+    and diffusers' LoRA keys keep it, so neither would load there."""
     import gc
     import torch
     from accelerate import init_empty_weights
     from diffusers.loaders.single_file_utils import convert_ldm_clip_checkpoint, convert_open_clip_checkpoint
     from safetensors import safe_open
-    from transformers import CLIPTextConfig, CLIPTextModel, CLIPTextModelWithProjection
+    from transformers import CLIPTextConfig, CLIPTextModelWithProjection
 
     config = CLIPTextConfig.from_pretrained(str(Path(config_dir) / ("text_encoder" if encoder == 1 else "text_encoder_2")),
                                             local_files_only=True)
     config._attn_implementation = "eager"
     with init_empty_weights():
-        model = (CLIPTextModel if encoder == 1 else CLIPTextModelWithProjection)(config)
+        model = CLIPTextModelWithProjection(config)
     prefix = "cond_stage_model.transformer." if family == "sd15" else f"conditioner.embedders.{encoder - 1}."
     with safe_open(str(checkpoint), framework="pt", device="cpu") as handle:
         source = {key: handle.get_tensor(key) for key in handle.keys() if key.startswith(prefix)}
@@ -188,6 +215,8 @@ def load_clip(checkpoint, config_dir, family, encoder):
     position_ids = "text_model.embeddings.position_ids"
     if position_ids in mapped and position_ids not in model.state_dict():
         del mapped[position_ids]
+    if encoder == 1:
+        mapped["text_projection.weight"] = torch.zeros(tuple(model.text_projection.weight.shape))
     model.load_state_dict(mapped, strict=True, assign=True)
     del mapped, source
     gc.collect()
@@ -230,6 +259,12 @@ def apply_reference_lora(model, family, encoder, lora_path, strength):
     prefix = "text_encoder" if encoder == 1 else "text_encoder_2"
     if not any(key.startswith(prefix + ".") for key in state_dict):
         return 0
+    problem = alpha_problem(
+        [value.shape[0] for key, value in state_dict.items()
+         if key.startswith(prefix + ".") and key.endswith((".down.weight", ".lora_A.weight"))],
+        [float(value) for key, value in (alphas or {}).items() if key.startswith(prefix + ".")])
+    if problem:
+        raise SystemExit(f"{lora_path}: not usable as the reference adapter for CLIP-{encoder}: {problem}")
     mixin.load_lora_into_text_encoder(state_dict, network_alphas=alphas, text_encoder=model,
                                       prefix=prefix, lora_scale=1.0, adapter_name="te_check")
     layers = [module for module in model.modules() if isinstance(module, LoraLayer)]
@@ -377,6 +412,9 @@ def main(argv=None):
             print(f"error: {error.code}", file=sys.stderr)
             return 2
         raise
+    except Exception:  # a missing package, an API change, a bad file: never a verdict
+        traceback.print_exc()
+        return 2
 
 
 if __name__ == "__main__":

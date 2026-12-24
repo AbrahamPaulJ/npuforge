@@ -279,7 +279,8 @@ space, before any rule slices, transposes or encodes them; each merged tensor is
 rounded back to its checkpoint dtype. The fused CLIP-G q/k/v slicing and the INT8
 and FP16 encodings above therefore apply to merged weights exactly as to base
 weights. `tools/te_lora_merge.py` is the byte-for-byte reference and
-`tests/test_te_lora.py` the regression; `tools/te_lora_check.py` compares the
-result with diffusers and PEFT on a Linux host (not run yet). The key map, arithmetic, failure rules
+`tests/test_te_lora.py` the regression; `tests/test_te_lora_diffusers.py` checks the
+reference against diffusers and PEFT on tiny CLIPs, and `tools/te_lora_check.py` compares a
+real export with them on a Linux host (not run on a real checkpoint yet). The key map, arithmetic, failure rules
 and Swap behavior are in [LIMITS.md](LIMITS.md) §Text-encoder LoRA. Host-tested
 only; not yet measured on a phone.

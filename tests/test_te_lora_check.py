@@ -6,9 +6,12 @@ clip skip, SDXL penultimate), the token ids it feeds both sides, and that the ef
 pass a correct merge and fail the negative controls: half strength, the opposite sign,
 another adapter. A reference that applied nothing is inconclusive, never a passed control.
 """
+import contextlib
+import io
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -117,6 +120,29 @@ class TeLoraCheckHelpersTest(unittest.TestCase):
         result, reasons = check.verdict({"clip1": trained, "clip2": (0, self.effect(self.delta, nothing))})
         self.assertEqual(result, "mismatch")
         self.assertIn("clip2: native effect", reasons[0])
+
+    def test_sides_that_differ_without_a_lora_are_inconclusive(self):
+        # A wrong --clip-skip or recipe: a negative control must not pass on it.
+        far = self.base + np.random.default_rng(3).normal(0, 0.5, self.base.shape)
+        for native_delta in (self.delta, -self.delta):
+            effect = check.lora_effect(self.base, self.base + self.delta, far, far + native_delta)
+            result, reasons = check.verdict({"clip1": (66, effect)})
+            self.assertEqual(result, "inconclusive")
+            self.assertIn("without any LoRA", reasons[0])
+
+    def test_alphas_diffusers_cannot_scale_per_module(self):
+        self.assertIsNone(check.alpha_problem([8, 8, 8], [4.0, 4.0, 4.0]))
+        self.assertIsNone(check.alpha_problem([8, 4, 8], [4.0, 4.0, 4.0]))  # scale alpha / own rank
+        self.assertIsNone(check.alpha_problem([8, 8, 8], []))
+        for ranks, alphas in (([8, 8, 8], [4.0, 1.0, 4.0]), ([8, 8, 8], [4.0, 4.0]), ([8, 4, 8], [])):
+            self.assertIsNotNone(check.alpha_problem(ranks, alphas))
+
+    def test_a_crash_is_a_setup_error_not_a_verdict(self):
+        arguments = ["--checkpoint", "x", "--config", "x", "--tokenizer", "x", "--lora", "x", "--family", "sdxl"]
+        with mock.patch.object(check, "check", side_effect=RuntimeError("boom")), \
+                contextlib.redirect_stderr(io.StringIO()) as log:
+            self.assertEqual(check.main(arguments), 2)
+        self.assertIn("boom", log.getvalue())
 
     def test_nonfinite_native_output_fails(self):
         delta = self.delta.copy()

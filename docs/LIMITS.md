@@ -386,13 +386,20 @@ checks: no phone conversion or render with a text-encoder LoRA has been made, so
 its effect on images is unmeasured here.
 
 Both sides of that check were written in this repository from one reading of the
-kohya format, so a shared misreading would pass it. `tools/te_lora_check.py`
-compares the merged CLIP, run in MNN, with diffusers and PEFT applying the same
+kohya format, so a shared misreading would pass it. Two checks use an independent
+loader instead. `tests/test_te_lora_diffusers.py` applies one adapter with
+diffusers and PEFT and with `tools/te_lora_merge.py` to tiny synthetic CLIPs (real
+key names, three layers, random weights): on 24 December 2026 (transformers
+5.17.0, diffusers 0.40.0, PEFT 0.21.2) the outputs agreed within 0.01% of the
+LoRA's effect for the SD1.5 CLIP, CLIP-L and CLIP-G, and swapped q/v rows, the
+opposite sign and half strength were caught. That covers the module names, the
+fused row order, alpha / rank and the sign, not a real adapter or the MNN files.
+For those, `tools/te_lora_check.py` compares the merged CLIP, run in MNN, with diffusers and PEFT applying the same
 file to the same checkpoint and token ids: SD1.5 clip skip 1 or 2, SDXL's
 penultimate CLIP-L and CLIP-G states and CLIP-G's pooled output. It reports how
 much of the reference LoRA's effect the export carries (cosine and gain of the
-output change). **It has not been run yet**: there is no encoder-output
-measurement, and its pass limits (cosine 0.95, gain 0.9 to 1.1) are starting
+output change). **It has not been run on a real checkpoint yet**: there is no
+encoder-output measurement of an export, and its pass limits (cosine 0.95, gain 0.9 to 1.1) are starting
 values. A run needs a Linux host with a real checkpoint and adapter. It counts
 only together with its negative controls (`--native-lora` with half the strength,
 the opposite sign and another adapter, with `--expect mismatch`).

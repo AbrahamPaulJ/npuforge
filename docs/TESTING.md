@@ -31,7 +31,8 @@ Keep the environment outside source control.
 | CLIP writer          | Quantization, QKV slicing, projection transpose, sparse recipe boundaries                                                                    |
 | LoRA                 | F16/F32 mappings, convolution/ResNet/embedding layers, stacked adapters, cache eviction, warning-and-continue behavior for unmatched tensors |
 | Text-encoder LoRA    | `componentconv --lora` against `tools/te_lora_merge.py` byte for byte (F16/F32/BF16/F64 CLIPs, every encoding, fused q/k/v), real SD1.5/SDXL key maps for all keys and for the keys the shipped graphs read (compared with the shipped recipes when the generated assets are present) |
-| Text-encoder LoRA check | The verdict logic of `tools/te_lora_check.py` on synthetic arrays: a correct merge passes; half strength, the opposite sign and another adapter fail; an empty reference is inconclusive (numpy only, runs on Windows too) |
+| Text-encoder LoRA check | The verdict logic of `tools/te_lora_check.py` on synthetic arrays: a correct merge passes; half strength, the opposite sign and another adapter fail; an empty reference, or two sides that differ without a LoRA, is inconclusive (numpy only, runs on Windows too) |
+| Text-encoder LoRA against diffusers | `tools/te_lora_merge.py` against diffusers and PEFT on tiny synthetic CLIPs, with wrong rows, sign and strength as controls; skipped when torch, transformers, diffusers, PEFT or accelerate is missing, as in public CI (runs on Windows too) |
 | VAE recipe authoring | Source attribution and ambiguous mappings after half-precision rounding                                                                      |
 | Compiler allocator   | Pooled small objects, alignment, calloc/realloc, C++ allocation, cross-thread use, foreign pointers and crash reporting                      |
 | App text             | `extra_sizes_note` in every shipped language names Nightmare Mobile 1.6.364 for 231-token prompts (512 × 512 only, the extra sizes at 77) with no stale "not yet" wording, and `Converter.kt` still writes the `long_prompt` block Nightmare parses (standard library only, runs on Windows too) |
@@ -67,7 +68,14 @@ binaries, checkpoint downloads, signing keys or phone access.
 `tools/te_lora_check.py` is not part of the suite: it needs a Linux host with
 torch, transformers, diffusers, PEFT, accelerate, tokenizers and MNN, a real
 checkpoint and a real kohya adapter with text-encoder modules. With a host build
-of `componentconv` it makes both exports itself:
+of `componentconv` it makes both exports itself. Use the authoring environment of
+[CLIP-COMPONENTS.md](CLIP-COMPONENTS.md) (transformers 4.46.1, diffusers 0.31.0,
+MNN 3.6.1) with a PEFT release of that time, or current releases; run
+`python -m unittest discover -s tests -p 'test_te_lora_diffusers.py' -v` first, which
+proves the reference side on the installed versions (so far: transformers 5.17.0,
+diffusers 0.40.0, PEFT 0.21.2). The reference adapter needs one alpha value for all
+modules of a CLIP: diffusers does not scale attention layers per module, so the tool
+refuses others (exit 2).
 
 ```sh
 python tools/te_lora_check.py --family sdxl --checkpoint base.safetensors \

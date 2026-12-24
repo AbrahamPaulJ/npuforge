@@ -144,7 +144,8 @@ the non-commercial template derivation chain.
 
 Kohya text-encoder LoRA merges into the checkpoint-owned CLIPs, with a
 byte-for-byte Python reference ([LIMITS.md](docs/LIMITS.md) §Text-encoder LoRA).
-Still needed: a run of `tools/te_lora_check.py` (the merged CLIP's output against
+On tiny synthetic CLIPs that reference agrees with diffusers and PEFT.
+Still needed: a run of `tools/te_lora_check.py` (a real export's output against
 diffusers with the same LoRA, on a Linux host, with its negative controls; see
 [TESTING.md](docs/TESTING.md)), and a phone conversion and render with a
 text-encoder LoRA.
