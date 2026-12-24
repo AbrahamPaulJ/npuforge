@@ -250,12 +250,17 @@ struct Safetensors {
         } else if (t.dtype == "F64") {
             // Some CivitAI SD 1.5 files store weights as F64. Narrow each value
             // to the nearest float32 (ties to even, as numpy's astype(float32)):
-            // F64 then reads exactly like an F32 file with those values, and a
-            // value past float range becomes inf for the non-finite checks.
+            // F64 then reads exactly like an F32 file with those values. A finite
+            // value past float range is refused HERE: only the float16/float32
+            // rules check for non-finite values, and an integer rule (the int8
+            // UNet weights) would quantize the inf silently.
             for (size_t k = 0; k < n; k++) {
                 double d;
                 memcpy(&d, src + 8 * k, 8);
                 out[k] = narrow_f64(d);
+                if (std::isinf(out[k]) && std::isfinite(d))
+                    die("%s: F64 weight %g is beyond float32 range (non-finite as float32)",
+                        name.c_str(), d);
             }
             f64_read.insert(name);
         } else {

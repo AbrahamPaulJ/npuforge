@@ -22,7 +22,7 @@ class FloatWeightsTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.directory.cleanup()
 
-    def convert(self, values, shape, dtype, rule, dims, perm, truncate=0):
+    def convert(self, values, shape, dtype, rule, dims, perm, truncate=0, axis=None):
         if dtype == "BF16":
             words = [struct.unpack("<I", struct.pack("<f", value))[0] for value in values]
             self.assertTrue(all(word & 0xffff == 0 for word in words),
@@ -38,9 +38,11 @@ class FloatWeightsTest(unittest.TestCase):
         if truncate:
             checkpoint.write_bytes(checkpoint.read_bytes()[:-truncate])
         recipe = self.work / "recipe.json"
-        recipe.write_text(json.dumps({"entries": [{
-            "binvar": "vae_weight", "source": "first_stage_model.weight",
-            "rule": rule, "dims": dims, "perm": perm}]}))
+        entry = {"binvar": "vae_weight", "source": "first_stage_model.weight",
+                 "rule": rule, "dims": dims, "perm": perm}
+        if axis is not None:
+            entry["axis"] = axis
+        recipe.write_text(json.dumps({"entries": [entry]}))
         subprocess.run(["python3", str(ROOT / "tools/tpl_recipe_bin.py"),
                         str(recipe), str(self.work / "recipe.bin")], check=True,
                        capture_output=True)
@@ -122,6 +124,11 @@ class FloatWeightsTest(unittest.TestCase):
                 result, _ = self.convert([value], [1], "F64", "float32", [1], [0])
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("non-finite", result.stderr)
+        # The int8 rule (UNet weights) has no non-finite check of its own: the F64
+        # read itself must refuse, or the inf would be quantized silently.
+        result, _ = self.convert([1.0, 1e300], [2], "F64", "i8_axis", [2], [0], axis=0)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("beyond float32 range", result.stderr)
         below = edge - 2.0**75  # the next double down rounds to the largest float32
         result, actual = self.convert([below, -below], [2], "F64", "float32", [2], [0])
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -137,8 +137,9 @@ BF16 checkpoint and adapter inputs are expanded into FP32 before the existing
 weight conversion; this does not enable BF16 graph execution. F64 tensors (some
 CivitAI SD1.5 files mix them in) are read as FP32, each value rounded to the
 nearest float32, so they convert exactly like an F32 file holding those values;
-a value beyond float32 range becomes infinite and fails the non-finite weight
-check. Tensors the conversion does not read (schedule buffers, `position_ids`,
+a finite value beyond float32 range is refused when read, so the int8 UNet
+weights (whose integer rules have no non-finite check) cannot take it in as an
+infinity. Tensors the conversion does not read (schedule buffers, `position_ids`,
 `model_ema.*`) are not checked, whatever their dtype.
 
 See [SD1.5 components](SD15-COMPONENTS.md),
