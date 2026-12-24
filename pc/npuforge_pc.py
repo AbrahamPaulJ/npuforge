@@ -51,6 +51,9 @@ class Target:
 # Contexts run on their own arch or newer. Only v79 has been loaded on a phone from a PC
 # build so far; see docs/PC.md for what each row has been measured on.
 TARGETS = [
+    # QAIRT 2.50 names SoC 103 SM8975. ⚠ The SoC number decides the HTP: arch 85 with SoC 87 compiled a v81 context.
+    Target("v85", 85, 103, 8, chips="SM8975 (8 Elite Gen 6)",
+           note="UNTESTED: compiles on a PC, no phone has loaded one; SD1.5 only so far"),
     Target("v81", 81, 87, 8, chips="SM8850 (8 Elite Gen 5)"),
     Target("v79", 79, 69, 8, chips="SM8750 (8 Elite)"),
     Target("v75", 75, 57, 8, chips="SM8650 (8 Gen 3)"),

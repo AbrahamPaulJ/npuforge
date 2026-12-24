@@ -49,5 +49,18 @@ class PcTargetsTest(unittest.TestCase):
             pc.parse_targets("v79,v99")
 
 
+class V85TargetTest(unittest.TestCase):
+    def test_v85_is_the_soc_qairt_names_sm8975_and_says_untested(self):
+        t = pc.find_target("v85")
+        self.assertEqual((t.arch, t.soc, t.vtcm, t.fp16), (85, 103, 8, True))
+        self.assertIn("UNTESTED", t.note)
+
+    def test_no_two_targets_with_one_soc_ask_for_different_archs(self):
+        # The SoC number decides the HTP: a second arch on one SoC would silently compile the first.
+        archs = {}
+        for t in pc.TARGETS:
+            self.assertEqual(archs.setdefault(t.soc, t.arch), t.arch, t.id)
+
+
 if __name__ == "__main__":
     unittest.main()
