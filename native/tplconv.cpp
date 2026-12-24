@@ -28,6 +28,7 @@
 // Build (android): see t4_prep.sh
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstdarg>
 #include <cstdint>
@@ -56,6 +57,14 @@ void die(const char* fmt, ...) {
     va_end(ap);
     fputc('\n', stderr);
     exit(1);
+}
+
+// Every write of the pack goes through here. ⚠ A short fwrite (a full disk) used to go unseen:
+// stdio drops the bytes, the next fseeko succeeds, and the closing ftruncate still stretches the
+// file to its full size, so tplconv exited 0 with a pack whose later weights were all zero.
+void write_all(FILE* f, const void* p, size_t size, size_t count, const char* path) {
+    if (size && count && fwrite(p, size, count, f) != count)
+        die("cannot write %s: %s", path, strerror(errno));
 }
 
 // ---------------------------------------------------------------- mmap ----
@@ -1018,19 +1027,21 @@ int main(int argc, char** argv) {
             put(&e.len, 8);
         }
         if (h.size() != hsize) die("header size mismatch: %zu vs %zu", h.size(), hsize);
-        fwrite(h.data(), 1, h.size(), f);
+        write_all(f, h.data(), 1, h.size(), out_path);
     }
 
     // ---- pass 2: stream the payloads ---------------------------------------
     for (size_t i = 0; i < rec.size(); i++) {
         const Entry& e = rec[i];
         const PackEntry& pe = out[i];
+        // The flush is the one fseeko would do: done here so its failure is named as a write.
+        if (fflush(f) != 0) die("cannot write %s: %s", out_path, strerror(errno));
         if (fseeko(f, (off_t)pe.off, SEEK_SET) != 0) die("seek failed");
         size_t n = e.count();
         switch (e.rule) {
             case R_TEMPLATE: {
                 const PackEntry& t = tpl[tpl_idx[e.binvar]];
-                fwrite(tplm.p + t.off, 1, (size_t)t.len, f);
+                write_all(f, tplm.p + t.off, 1, (size_t)t.len, out_path);
                 break;
             }
             case R_FLOAT16: {
@@ -1041,14 +1052,14 @@ int main(int argc, char** argv) {
                     if ((halves[k] & 0x7c00) == 0x7c00)
                         die("%s: non-finite or out-of-range FP16 weight", e.source.c_str());
                 }
-                fwrite(halves.data(), sizeof(uint16_t), n, f);
+                write_all(f, halves.data(), sizeof(uint16_t), n, out_path);
                 break;
             }
             case R_FLOAT32: {
                 const std::vector<float> values = src_of(st, e);
                 for (float value : values)
                     if (!std::isfinite(value)) die("%s: non-finite FP32 weight", e.source.c_str());
-                fwrite(values.data(), sizeof(float), n, f);
+                write_all(f, values.data(), sizeof(float), n, out_path);
                 break;
             }
             case R_I8_AXIS: {
@@ -1068,7 +1079,7 @@ int main(int argc, char** argv) {
                     size_t c = (idx / (size_t)ostride[ax]) % chans;
                     q[idx] = (int8_t)rha((double)W[idx] * 127.0 / mx[c], -128.0, 127.0);
                 }
-                fwrite(q.data(), 1, n, f);
+                write_all(f, q.data(), 1, n, out_path);
                 break;
             }
             case R_U8_ASYM: {
@@ -1086,7 +1097,7 @@ int main(int argc, char** argv) {
                     double y = std::floor((double)(x + 0.5f));
                     q[k] = (uint8_t)(y < 0.0 ? 0.0 : (y > 255.0 ? 255.0 : y));
                 }
-                fwrite(q.data(), 1, n, f);
+                write_all(f, q.data(), 1, n, out_path);
                 break;
             }
             case R_I32_SCALAR: {
@@ -1095,12 +1106,12 @@ int main(int argc, char** argv) {
                 std::vector<int32_t> q(n);
                 for (size_t k = 0; k < n; k++)
                     q[k] = (int32_t)rha((double)B[k] / s, -2147483648.0, 2147483647.0);
-                fwrite(q.data(), 1, n * 4, f);
+                write_all(f, q.data(), 1, n * 4, out_path);
                 break;
             }
             case R_I32_AXIS_ZERO: {
                 std::vector<int32_t> q(n, 0);
-                fwrite(q.data(), 1, n * 4, f);
+                write_all(f, q.data(), 1, n * 4, out_path);
                 break;
             }
             case R_I32_AXIS_BIAS: {
@@ -1115,15 +1126,15 @@ int main(int argc, char** argv) {
                     double s = (double)pe.pairs[c].first;
                     q[idx] = (int32_t)rha((double)B[idx] / s, -2147483648.0, 2147483647.0);
                 }
-                fwrite(q.data(), 1, n * 4, f);
+                write_all(f, q.data(), 1, n * 4, out_path);
                 break;
             }
         }
     }
     // write_pack truncates to the aligned end of the last entry
-    if (fflush(f) != 0) die("flush failed");
+    if (fflush(f) != 0 || ferror(f)) die("cannot write %s: %s", out_path, strerror(errno));
     if (ftruncate(fileno(f), (off_t)off) != 0) die("truncate failed");
-    fclose(f);
+    if (fclose(f) != 0) die("cannot write %s: %s", out_path, strerror(errno));
     if (!st.f64_read.empty())
         fprintf(stderr, "checkpoint: %zu F64 tensors read as float32\n", st.f64_read.size());
     fprintf(stderr, "wrote %s (%llu bytes, %zu entries)\n", out_path,
