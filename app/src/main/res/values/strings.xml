@@ -114,6 +114,7 @@ If the download keeps stopping, download sd15inp_diff_f16.safetensors from huggi
     <string name="export_vae">Export SDXL VAE</string>
     <string name="import_vae">Import SDXL VAE</string>
     <string name="cache_cleared">Cache and temporary files cleared.</string>
+    <string name="cache_cleared_running">Cache cleared. The running conversion\'s temporary files were kept.</string>
     <string name="vae_exported">SDXL VAE exported.</string>
     <string name="vae_imported">SDXL VAE imported.</string>
     <string name="vae_not_found">No SDXL VAE yet. It is built on the first SDXL conversion.</string>

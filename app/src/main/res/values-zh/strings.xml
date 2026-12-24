@@ -94,6 +94,7 @@
     <string name="export_vae">导出 SDXL VAE</string>
     <string name="import_vae">导入 SDXL VAE</string>
     <string name="cache_cleared">缓存和临时文件已清除。</string>
+    <string name="cache_cleared_running">缓存已清除。正在进行的转换的临时文件已保留。</string>
     <string name="vae_exported">已导出 SDXL VAE。</string>
     <string name="vae_imported">已导入 SDXL VAE。</string>
     <string name="vae_not_found">尚无 SDXL VAE。首次转换 SDXL 时会构建。</string>

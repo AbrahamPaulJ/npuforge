@@ -103,6 +103,7 @@
     <string name="export_vae">Экспорт SDXL VAE</string>
     <string name="import_vae">Импорт SDXL VAE</string>
     <string name="cache_cleared">Кэш и временные файлы очищены.</string>
+    <string name="cache_cleared_running">Кэш очищен. Временные файлы текущей конвертации сохранены.</string>
     <string name="vae_exported">SDXL VAE экспортирован.</string>
     <string name="vae_imported">SDXL VAE импортирован.</string>
     <string name="vae_not_found">SDXL VAE ещё нет. Он собирается при первой конвертации SDXL.</string>

@@ -1484,6 +1484,7 @@ fun UtilityScreen() {
     val importFailedStr = stringResource(R.string.import_failed)
     val vaeImportedStr = stringResource(R.string.vae_imported)
     val cacheClearedStr = stringResource(R.string.cache_cleared)
+    val cacheClearedRunningStr = stringResource(R.string.cache_cleared_running)
     val oldChipImportedStr = stringResource(R.string.oldchip_imported)
     val oldChipScope = rememberCoroutineScope()
     val oldChipSupported = remember { OldChip.supported(context) }
@@ -1664,10 +1665,13 @@ fun UtilityScreen() {
             
             OutlinedButton(
                 onClick = {
-                    context.cacheDir.deleteRecursively()
-                    context.codeCacheDir.deleteRecursively()
-                    File(context.noBackupFilesDir, "conversion-work").deleteRecursively()
-                    Toast.makeText(context, cacheClearedStr, Toast.LENGTH_SHORT).show()
+                    // A running conversion keeps its work folders (Converter.clearable).
+                    val running = ConvertService.state.value is ConvertService.State.Running
+                    Converter.clearable(context.cacheDir, context.codeCacheDir, context.noBackupFilesDir, running)
+                        .forEach { it.deleteRecursively() }
+                    Toast.makeText(
+                        context, if (running) cacheClearedRunningStr else cacheClearedStr, Toast.LENGTH_SHORT,
+                    ).show()
                 },
                 modifier = Modifier.padding(top = 8.dp)
             ) {

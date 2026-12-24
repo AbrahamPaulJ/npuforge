@@ -219,6 +219,24 @@ object Converter {
             "\"features\":[" + features.joinToString(",") { "\"$it\"" } + "]}"
     }
 
+    /** A conversion's work folder under `noBackupFilesDir`, and the stand-alone VAE build's own. */
+    const val WORK_DIR = "conversion-work"
+    const val VAE_WORK_DIR = "vae-work"
+
+    /**
+     * What the Utility tab's "Clear Cache" deletes. ⚠ While a conversion or a VAE build runs
+     * ([running]) the work folders stay. The button deleted `conversion-work` whenever it was
+     * tapped, and the Utility tab is open during a conversion: that takes the copied checkpoint,
+     * the weight pack and the compiler's files from under the running tools, so the next stage
+     * finds no input (read from the code, 2026-12-24; not tried on a phone). With nothing
+     * running, both work folders go: `vae-work` was not in the list, so what a VAE build killed
+     * with its process left there stayed.
+     */
+    internal fun clearable(cacheDir: File, codeCacheDir: File, noBackupFilesDir: File, running: Boolean): List<File> =
+        listOf(cacheDir, codeCacheDir) +
+            if (running) emptyList()
+            else listOf(File(noBackupFilesDir, WORK_DIR), File(noBackupFilesDir, VAE_WORK_DIR))
+
     /** A copy that cannot fit: megabytes it needs (rounded up) and megabytes free (rounded down). */
     data class NoRoom(val neededMb: Long, val freeMb: Long)
 

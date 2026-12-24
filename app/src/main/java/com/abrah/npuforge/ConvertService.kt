@@ -295,7 +295,7 @@ class ConvertService : Service() {
                     }
                     withContext(Dispatchers.IO) {
                         // Its own workspace: a conversion's conversion-work is never shared.
-                        val work = File(noBackupFilesDir, "vae-work").apply { deleteRecursively(); mkdirs() }
+                        val work = File(noBackupFilesDir, Converter.VAE_WORK_DIR).apply { deleteRecursively(); mkdirs() }
                         try {
                             // The VAE build compiles on this phone's NPU too ([chipRefusal]).
                             chipRefusal()?.let { throw Converter.Failure(it) }
@@ -442,7 +442,7 @@ class ConvertService : Service() {
             var result: State = State.Idle
             // Active inputs, compiler backing files and outputs must survive
             // cache reclamation. This directory is cleaned explicitly below.
-            val work = File(noBackupFilesDir, "conversion-work")
+            val work = File(noBackupFilesDir, Converter.WORK_DIR)
             val wakeLock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "npuforge:conversion")
                 .apply { setReferenceCounted(false) }
